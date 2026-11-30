@@ -66,3 +66,14 @@ node scripts/integration.mjs
 GitHub Pages는 공개 저장소에서 GitHub Free로 운영할 수 있습니다. 모델은 서버에서 자체 실행하므로 임베딩 API 호출료가 없습니다. Blaze를 켜면 Functions CPU·메모리·호출, Firestore 읽기·쓰기·저장, 스케줄러·빌드·아티팩트 및 네트워크에 사용량 기반 요금이 생길 수 있습니다. 67명 한 수업 기준으로 전체 상태 갱신이 400회면 이를 듣는 참가자 67명의 공개 문서 읽기만 약 26,800회입니다. 별도 조별 구독, 활동 확인, 캐시 요청과 재연결은 추가되므로 실제 청구액은 배포 후 콘솔에서 측정해야 합니다. 쿼터와 요금은 [Firebase 가격표](https://firebase.google.com/pricing)에서 확인하세요.
 
 Functions 로그에서 장애 비율과 모델 최초 로드 시간을 확인합니다. 다른 수업에는 새 세션을 만들고 해당 수업의 명단·출제 범위를 등록합니다. 공개 Pages 결과와 브라우저의 Firebase 도메인 설정을 먼저 검증한 뒤, 교수자·학생·프로젝터 화면을 별도 기기에서 열어 수업 전에 합동 테스트를 진행하세요.
+
+### Spark 플랜에서 별도 서버 실행
+
+Firebase Authentication과 Firestore는 Spark 프로젝트에 그대로 유지할 수 있습니다. 게임 명령과 임베딩 계산은 별도의 Node.js 22 서버에서 실행합니다. 이 서버는 교사 PC 또는 별도 호스트에 둘 수 있으며, 학생 접속 시간에는 켜져 있어야 합니다.
+
+1. 서버에서 `npm --prefix functions ci --ignore-scripts`와 `bash scripts/fetch-model.sh`를 실행합니다.
+2. 프로젝트별 접근 권한을 가진 Google Application Default Credentials를 서버에 설정합니다. 로컬 Google Cloud SDK에서는 `gcloud auth application-default login`을 사용할 수 있습니다. 서버의 환경 변수로 `GOOGLE_CLOUD_PROJECT=scikey-words`를 설정합니다. 인증 정보는 서버에만 보관합니다.
+3. `npm --prefix functions run serve`로 서버를 실행합니다. 기본 포트는 8787입니다. `GAME_ORIGIN` 기본값은 `https://grainsize.github.io`입니다.
+4. HTTPS 프록시 또는 호스팅으로 학생 브라우저에서 접근 가능한 API 주소를 마련하고, GitHub Actions 저장소 변수 `VITE_GAME_COMMAND_URL`에 `https://<서버 주소>/command`를 넣어 Pages를 빌드합니다. 자가 운영 시 HTTPS 주소를 제공하는 서비스의 정책과 비용을 확인하세요.
+
+이 방식에서도 학생 명단 확인, 인증 토큰 검사, 조별 권한, 점수 판정, 임베딩 모델은 기존 코드가 처리합니다. Firestore Spark 사용량 한도가 적용됩니다.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 
 const host = process.env.MATSCI_EMULATOR_HOST || '127.0.0.1'
-const commandUrl = `http://${host}:5001/demo-matsci/asia-northeast3/command`
+const commandUrl = process.env.MATSCI_COMMAND_URL || `http://${host}:5001/demo-matsci/asia-northeast3/command`
 const authUrl = `http://${host}:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`
 const dbUrl = `http://${host}:8080/v1/projects/demo-matsci/databases/(default)/documents`
 const response = (url, token, data) => fetch(url, {headers: {

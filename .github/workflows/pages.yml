@@ -25,6 +25,7 @@ jobs:
       VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || 'scikey-words.firebaseapp.com' }}
       VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || '1:572778625115:web:d9900ea8514cb16d4ca77e' }}
       VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY || 'AIzaSyDXFy6vm0RgmT1nh_kQBvIizOu1H7PxWfw' }}
+      VITE_GAME_COMMAND_URL: ${{ vars.VITE_GAME_COMMAND_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth } from 'firebase/auth'
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore'
-import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions'
+import { connectFunctionsEmulator, getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions'
 
 const env = import.meta.env
 export const emulated = env.VITE_USE_EMULATORS === 'true' || (env.DEV && !env.VITE_FIREBASE_PROJECT_ID)
@@ -22,5 +22,9 @@ if (emulated) {
   connectFirestoreEmulator(db, host, 8080)
   connectFunctionsEmulator(functions, host, 5001)
 }
+const backendUrl = env.VITE_GAME_COMMAND_URL
+const gameCommand = !emulated && backendUrl
+  ? httpsCallableFromURL<Record<string, unknown>, unknown>(functions, backendUrl, { timeout: 125000 })
+  : httpsCallable<Record<string, unknown>, unknown>(functions, 'command', { timeout: 125000 })
 export const invoke = async <T = Record<string, unknown>>(action: string, data: Record<string, unknown> = {}) =>
-  (await httpsCallable<Record<string, unknown>, T>(functions, 'command', { timeout: 125000 })({ action, ...data })).data
+  (await gameCommand({ action, ...data })).data as T
