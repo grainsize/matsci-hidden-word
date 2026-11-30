@@ -40,7 +40,7 @@ node scripts/integration.mjs
    npx firebase-tools deploy --project PROJECT_ID --only firestore:rules,functions
    ```
 
-7. [GitHub 새 저장소 만들기](https://github.com/new)에서 `matsci-hidden-word` 공개 저장소를 만든 뒤 소스를 `main`에 푸시합니다. 저장소에서 **Settings → Secrets and variables → Actions → Variables → New repository variable**을 열고 `.env.example`의 네 개 `VITE_FIREBASE_*` 변수를 추가합니다. Firebase 웹 앱 구성값은 공개 클라이언트용입니다. 교수자 비밀번호와 관리자 자격증명은 저장소에 추가하지 않습니다.
+7. [GitHub 새 저장소 만들기](https://github.com/new)에서 `matsci-hidden-word` 공개 저장소를 만든 뒤 소스를 `main`에 푸시합니다. 저장소에서 **Settings → Secrets and variables → Actions → Variables → New repository variable**에서 다른 Firebase 프로젝트를 사용할 때만 `.env.example`의 네 개 `VITE_FIREBASE_*` 변수를 추가합니다. 이 저장소의 Pages 워크플로는 기본적으로 `scikey-words` 웹 앱을 사용합니다. Firebase 웹 앱 구성값은 공개 클라이언트용입니다. 교수자 비밀번호와 관리자 자격증명은 저장소에 추가하지 않습니다.
 8. **Settings → Pages → Build and deployment → Source → GitHub Actions**를 선택합니다. **Actions → Deploy MATSCI to GitHub Pages → Run workflow**를 실행합니다.
 9. Pages 배포가 성공하면 학생용 기본 주소는 `https://ACCOUNT.github.io/matsci-hidden-word/`, 교수자 주소에는 `#/admin`, 프로젝터 주소에는 `#/display`를 사용합니다. 교수자가 세션을 만든 뒤 **학생 접속** 카드의 세션별 URL과 QR 코드를 공유합니다.
 
