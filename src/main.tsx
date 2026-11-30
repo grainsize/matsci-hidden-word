@@ -1,0 +1,561 @@
+import { StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { onIdTokenChanged, signInAnonymously, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth'
+import { collection, doc, onSnapshot } from 'firebase/firestore'
+import QRCode from 'qrcode'
+import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
+import type { Code, Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
+import './style.css'
+
+const stages = ['대기실', '자유 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
+const teams = Array.from({length: 10}, (_, i) => String(i + 1))
+const teamLabel = (id: string) => `${id}조`
+const optionalMessage = (error: unknown) => error instanceof Error ? error.message : '요청을 완료하지 못했습니다.'
+const href = (mode: string, id: string) => `#/${mode}${id ? `?s=${encodeURIComponent(id)}` : ''}`
+const csv = (rows: unknown[][]) => '\uFEFF' + rows.map(row => row.map(value => {
+  const plain = String(value ?? '')
+  const safe = /^(?:[\t\r]|\s*[=+@-])/.test(plain) && typeof value !== 'number' ? "'" + plain : plain
+  return '"' + safe.replaceAll('"', '""') + '"'
+}).join(',')).join('\r\n')
+function download(name: string, body: string, type: string) {
+  const url = URL.createObjectURL(new Blob([body], { type }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+function useRoute() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const receive = () => setHash(location.hash)
+    addEventListener('hashchange', receive)
+    return () => removeEventListener('hashchange', receive)
+  }, [])
+  const [path, query] = hash.slice(2).split('?')
+  const requested = new URLSearchParams(query).get('s') || ''
+  return { mode: path || '', id: /^[a-zA-Z0-9_-]{1,64}$/.test(requested) ? requested : '' }
+}
+
+function useDoc<T>(path: string) {
+  const [snapshot, setSnapshot] = useState<{ path: string; value: T | null; error?: string }>()
+  useEffect(() => {
+    if (!path || !configured) return
+    return onSnapshot(doc(db, path),
+      value => setSnapshot({ path, value: (value.data() as T | undefined) || null }),
+      error => setSnapshot({ path, value: null, error: error.message }))
+  }, [path])
+  return snapshot?.path === path ? snapshot : undefined
+}
+
+function useNow() {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+function useAction(id: string) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const busy = useRef(false)
+  async function run<T>(action: string, body: Record<string, unknown> = {}): Promise<T | undefined> {
+    if (busy.current) return
+    busy.current = true
+    setError('')
+    setPending(true)
+    try { return await invoke<T>(action, { id, ...body }) }
+    catch (failure) { setError(optionalMessage(failure)) }
+    finally { setPending(false); busy.current = false }
+  }
+  return { run, error, pending, setError }
+}
+type Action = ReturnType<typeof useAction>
+
+function Notice({message}: {message?: string}) {
+  return message ? <p className="notice" role="alert">{message}</p> : null
+}
+function Panel({title, children, className = ''}: {title: string; children: ReactNode; className?: string}) {
+  return <section className={`panel ${className}`}><h2>{title}</h2>{children}</section>
+}
+function Timer({state, now}: {state: State; now: number}) {
+  const seconds = Math.max(0, Math.ceil((state.paused ? state.remaining : state.deadline - now) / 1000))
+  return <div className="clock"><span>{state.paused ? '일시정지' : state.round?.closed ? '라운드 종료' : '남은 시간'}</span>
+    <strong>{state.round?.closed ? '00:00' : `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`}</strong></div>
+}
+
+function Meter({word, score}: Hint) {
+  return <div className={`meter ${score >= 85 ? 'high' : ''}`}><div><span>{word}</span><strong>{score.toFixed(1)}%</strong></div>
+    <div className="track" role="meter" aria-label={word} aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}>
+      <span style={{width: `${score}%`}} /></div></div>
+}
+function Ranked({scores, mine, solved = []}: {scores: Scores; mine?: string; solved?: string[]}) {
+  const ranking = teams.slice().sort((a, b) => scores[b].points - scores[a].points || scores[b].correct - scores[a].correct || scores[a].wrong - scores[b].wrong || Number(a) - Number(b))
+  return <ol className="ranking">{ranking.map((team, index) => <li key={team} className={mine === team ? 'mine' : ''}>
+    <span className="rank">{String(index + 1).padStart(2, '0')}</span><b>{teamLabel(team)}</b><small>{solved.includes(team) ? '정답' : `정답 ${scores[team].correct} · 오답 ${scores[team].wrong}`}</small><strong>{scores[team].points}점</strong>
+  </li>)}</ol>
+}
+
+function Arena({state, now, mine, answer, display = false}: {state: State; now: number; mine?: string; answer?: string; display?: boolean}) {
+  const r = state.round
+  return <>
+    <div className="arena-title"><div><p className="kicker">{r?.number ? `ROUND ${String(r.number).padStart(2,'0')} / 10` : `STAGE ${String(state.stage).padStart(2, '0')}`}</p>
+      <h1>{stages[state.stage]}</h1>
+      {r && <p className="muted">{r.number ? `${teamLabel(r.host)} 출제` : '교수자 출제'}</p>}</div><Timer state={state} now={now}/></div>
+    {r && <Panel title={r.closed && !display ? '공개 정답' : '숨겨진 단어'}>
+      <div className="secret" aria-label={r.closed && !display ? undefined : '숨겨진 단어'}>{r.closed && !display ? answer || '정답을 불러오는 중…' : '？ ？ ？ ？'}</div>
+      <div className="between"><h3>공개 힌트</h3><span className="tag">{r.hints.length} / {r.limit}</span></div>
+      {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
+      {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 남은 시간 동안 추리를 계속할 수 있습니다.</p>}
+      {!!r.gains && !display && <p className="muted">{teams.map(team => `${teamLabel(team)} ${r.gains?.[team] ?? 0}점`).join(' · ')}</p>}
+    </Panel>}
+    {(display || state.stage >= 2 && state.stage !== 3) && <Panel title={state.stage === 2 ? '모의 순위' : '실시간 순위'}>
+      <Ranked scores={state.stage === 2 && r?.trial ? r.trial : state.scores} solved={r?.solved} mine={mine}/>
+    </Panel>}
+  </>
+}
+
+function Lobby({member, room, user, now}: {member: Member; room: Room; user: User; now: number}) {
+  return <Panel title={`TEAM ${member.team.padStart(2, '0')}`}><p className="muted">{member.name} 님 · {room.leader === user.uid ? '조장' : '조원'}</p>
+    <ul className="roster">{room.roster.map(student => <li key={student.id}><span>{student.name}{student.uid && student.uid === room.leader && <small>조장</small>}</span>
+      <span className={student.uid && now - (student.seen || 0) < 70000 ? 'online' : 'muted'}>{student.uid && now - (student.seen || 0) < 70000 ? '접속 중' : '미접속'}</span></li>)}</ul>
+  </Panel>
+}
+
+function Practice({id, uid, disabled}: {id: string; uid: string; disabled: boolean}) {
+  const historyKey = `matsci-practice:${id}:${uid}`
+  const [base, setBase] = useState('')
+  const [word, setWord] = useState('')
+  const [history, setHistory] = useState<(Hint & {base: string})[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem(historyKey) || '[]') }
+    catch { return [] }
+  })
+  const action = useAction(id)
+  async function compare(event: FormEvent) {
+    event.preventDefault()
+    const result = await action.run<{score: number}>('practice', {base, word})
+    if (result) {
+      const entries = [{base, word, score: result.score}, ...history].slice(0, 300)
+      setHistory(entries)
+      sessionStorage.setItem(historyKey, JSON.stringify(entries))
+      setWord('')
+    }
+  }
+  return <Panel title="단어 유사도 실험">
+    <form onSubmit={compare} className="formgrid">
+      <label>기준 단어<input value={base} onChange={e => setBase(e.target.value)} placeholder="예: 전위" required maxLength={80}/></label>
+      <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="예: 버거스 벡터" required maxLength={80}/></label>
+      <button className="primary" disabled={disabled || action.pending}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
+    </form>
+    <Notice message={action.error}/>
+    {!!history.length && <><div className="between"><h3>내 비교 기록</h3><button onClick={() => {setHistory([]); sessionStorage.removeItem(historyKey)}}>기록 초기화</button></div>
+      {history.slice().sort((a,b) => b.score-a.score).map((entry,i) => <Meter key={i} word={`${entry.base} / ${entry.word}`} score={entry.score}/>)}</>}
+  </Panel>
+}
+
+function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; action: Action; disabled: boolean}) {
+  const leader = room.leader === uid
+  return <Panel title="우리 조 출제 단어">
+    {room.selected && <p className="online">확정 · {room.selected.ko}</p>}
+    <div className="choices">{room.candidates?.map(word => <article key={word.id}>
+      <span className="tag">난이도 {word.difficulty}</span><h3>{word.ko}</h3><p className="muted">{word.en}</p>
+      <div className="row"><button disabled={disabled || !!room.selected || action.pending} onClick={() => action.run('vote',{word: word.id})}>
+        {room.votes?.[uid] === word.id ? '내 투표' : '투표'} · {Object.values(room.votes || {}).filter(id => id === word.id).length}</button>
+      {leader && <button className="primary" disabled={disabled || !!room.selected || action.pending} onClick={() => action.run('choose',{word: word.id})}>확정</button>}</div>
+    </article>)}</div>
+  </Panel>
+}
+
+function WordForm({round, action, room, uid, admin = false, disabled = false}: {round: Round; action: Action; room?: Room; uid?: string; admin?: boolean; disabled?: boolean}) {
+  const [word, setWord] = useState('')
+  const [feedback, setFeedback] = useState<{ correct: boolean; points: number }>()
+  const host = admin || room?.team === round.host
+  const leader = admin || room?.leader === uid
+  const closed = round.closed || !!room && round.solved.includes(room.team) || host && round.hintClosed
+  const proposals = room?.proposals?.round === round.key ? room.proposals.entries : []
+  const kind = host ? '힌트' : '정답'
+  async function submit(event: FormEvent, type: string) {
+    event.preventDefault()
+    const result = await action.run<{correct?: boolean; points?: number}>(type, {word, round: round.key, requestId: crypto.randomUUID()})
+    if (!result) return
+    setWord('')
+    if (typeof result.correct === 'boolean') setFeedback({correct: result.correct, points: result.points || 0})
+  }
+  return <Panel title={host ? '힌트 제출' : '정답 추리'}>
+    {host && room?.selected && <p>우리 조 정답 <strong>{room.selected.ko}</strong> <span className="muted">{room.selected.en}</span></p>}
+    {feedback && <p className={feedback.correct ? 'online' : 'notice'}>{feedback.correct ? '정답입니다' : '오답입니다'} · {feedback.points > 0 ? '+' : ''}{feedback.points}점</p>}
+    {!closed && <form onSubmit={e => submit(e, leader ? host ? 'hint' : 'guess' : 'suggest')} className="row">
+      <label className="grow">{kind} 단어<input required maxLength={80} value={word} onChange={e => setWord(e.target.value)}/></label>
+      {!admin && <button type={leader ? 'button' : 'submit'} disabled={disabled || !word.trim() || action.pending}
+        onClick={leader ? e => submit(e, 'suggest') : undefined}>팀에 제안</button>}
+      {leader && <button className="primary" disabled={disabled || !word.trim() || action.pending}>{kind} 제출</button>}
+    </form>}
+    {closed && <p className="muted">{room && round.solved.includes(room.team) ? '우리 조가 정답을 맞혔습니다.' : '제출이 끝났습니다.'}</p>}
+    {!!proposals.length && <><h3>우리 조 제안</h3><div className="row">
+      {proposals.map((p,i) => <button disabled={closed} key={i} onClick={() => setWord(p.word)}>{p.word} <small>{p.name}</small></button>)}
+    </div></>}
+  </Panel>
+}
+
+function Review({id, round, history}: {id: string; round: State['completed'][number]; history?: History}) {
+  const answer = useDoc<{answer:string}>(`sessions/${id}/reveals/${round.key}`)?.value?.answer
+  return <details><summary>라운드 {round.number} · {answer || '정답'}</summary>
+    {round.hints.map((hint,i) => <Meter key={i} {...hint}/>)}
+    <p className="muted">{teams.map(team => `${teamLabel(team)} ${round.gains[team]}점`).join(' · ')}</p>
+    {history?.guesses.map((guess,i) => <GuessLine guess={guess} key={i}/>)}
+  </details>
+}
+
+function Result({state, id, display}: {state: State; id: string; display: boolean}) {
+  const top = Math.max(...Object.values(state.scores).map(score => score.points))
+  const winners = teams.filter(team => state.scores[team].points === top)
+  const [history, setHistory] = useState<History[]>([])
+  const action = useAction(id)
+  async function load() {
+    const report = await action.run<{rounds: History[]}>('results')
+    if (report) setHistory(report.rounds)
+  }
+  return <><Panel title={winners.length > 1 ? '공동 우승' : '최종 우승'} className="winner">
+    <strong>{winners.map(teamLabel).join(' · ')}</strong><p>{top}점</p>
+  </Panel><Panel title="최종 순위"><Ranked scores={state.scores}/></Panel>
+  {!display && <Panel title="라운드 복습">
+    {!history.length && <button onClick={load} disabled={action.pending}>정답 제출 기록 불러오기</button>}
+    <Notice message={action.error}/>
+    {state.completed.map(round => <Review id={id} key={round.key} round={round} history={history.find(entry => entry.number === round.number)}/>)}
+  </Panel>}</>
+}
+function GuessLine({guess}: {guess: Guess}) {
+  return <p className="guess-line"><b>{teamLabel(guess.team)}</b> {guess.guess} <span className={guess.correct ? 'online' : 'muted'}>{guess.correct ? '정답' : '오답'} · {guess.points}점</span></p>
+}
+
+function Join({id, demo}: {id: string; demo: boolean}) {
+  const [name, setName] = useState(demo && testTeam ? `테스트 ${testTeam}-1` : '')
+  const [code, setCode] = useState('')
+  const action = useAction(id)
+  async function join(e: FormEvent) {
+    e.preventDefault()
+    if (!auth.currentUser) {
+      try { await signInAnonymously(auth) }
+      catch (error) { action.setError(optionalMessage(error)); return }
+    }
+    await action.run('join', {name, code})
+  }
+  return <Panel title="게임 참가"><form className="formgrid" onSubmit={join}>
+    <label>이름<input autoComplete="off" placeholder={demo ? '테스트 1-1' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
+    {!demo && <label>개인 코드<input autoComplete="off" placeholder="교수자가 제공한 코드" maxLength={64} value={code} onChange={e => setCode(e.target.value)}/></label>}
+    <button className="primary" disabled={action.pending}>게임 참가</button>
+  </form><Notice message={action.error}/>
+  {demo && <p className="muted">테스트용 이름은 조 번호와 조원 번호를 입력합니다. 예를 들어 3조 첫 조원은 ‘테스트 3-1’입니다.</p>}
+  </Panel>
+}
+
+function Student({id, user, state, now}: {id: string; user: User | null; state: State; now: number}) {
+  const membership = useDoc<Member>(user ? `sessions/${id}/members/${user.uid}` : '')
+  const member = membership?.value
+  const room = useDoc<Room>(member ? `sessions/${id}/teams/${member.team}` : '')?.value
+  const action = useAction(id)
+  const reveal = useDoc<{answer:string}>(member && state.round?.closed ? `sessions/${id}/reveals/${state.round.key}` : '')?.value
+  useEffect(() => {
+    if (!member) return
+    const ping = () => { void invoke('ping',{id}).catch(() => undefined) }
+    ping()
+    const timer = setInterval(ping, 35000 + Math.random()*12000)
+    return () => clearInterval(timer)
+  }, [id, member?.id])
+  if (!member || !user) return <Join id={id} demo={state.demo}/>
+  if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
+  const disabled = state.paused || now >= state.deadline
+  if (state.stage === 5) return <Result id={id} state={state} display={false}/>
+  return <div className="columns">
+    <div className="stack"><Arena state={state} now={now} mine={member.team} answer={reveal?.answer}/>
+      {state.stage === 0 && <Panel title="게임 시작 대기"><p>교수자가 자유 연습을 시작하면 화면이 자동으로 전환됩니다.</p></Panel>}
+      {state.stage === 1 && <Practice id={id} uid={user.uid} disabled={disabled}/>}
+      {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
+      {state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={state.round.key}/>}
+      <Notice message={action.error}/>
+    </div><aside className="stack"><Lobby member={member} room={room} user={user} now={now}/>
+      {state.stage === 4 && <Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>}
+    </aside>
+  </div>
+}
+
+function AdminAuth({user}: {user: User | null}) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function login(demo: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      if (demo) {
+        if (!user) await signInAnonymously(auth)
+        await invoke('demoAdmin')
+        await auth.currentUser?.getIdToken(true)
+      } else {
+        const result = await signInWithEmailAndPassword(auth,email,password)
+        const claims = (await result.user.getIdTokenResult()).claims
+        if (claims.admin !== true) setError('이 계정에 교수자 권한이 없습니다.')
+      }
+    } catch (failure) { setError(optionalMessage(failure)) }
+    finally { setBusy(false) }
+  }
+  return <Panel title="교수자 로그인">
+    <form className="formgrid" onSubmit={e => { e.preventDefault(); void login(false) }}>
+      <label>이메일<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} /></label>
+      <label>비밀번호<input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
+      <button className="primary" disabled={busy}>로그인</button>
+    </form>
+    {emulated && <button onClick={() => login(true)} disabled={busy}>로컬 테스트 교수자로 접속</button>}
+    <Notice message={error}/>
+  </Panel>
+}
+
+function AdminHome({id}: {id: string}) {
+  const [roster, setRoster] = useState<File | null>(null)
+  const [created, setCreated] = useState<{id: string; codes: Code[]}>()
+  const action = useAction(id)
+  async function create(demo: boolean) {
+    try {
+      const profile = demo ? undefined : JSON.parse(await roster!.text())
+      const output = await action.run<{id: string; codes: Code[]}>('create', {demo, roster: profile})
+      if (output) {
+        localStorage.setItem('matsci-last-admin',output.id)
+        setCreated(output)
+        if (demo) location.hash = href('admin',output.id)
+      }
+    } catch (failure) { action.setError(optionalMessage(failure)) }
+  }
+  return <Panel title="게임 세션 만들기">
+    <div className="formgrid">
+      <label>수업 명단 JSON<input type="file" accept=".json" onChange={e => setRoster(e.target.files?.[0] || null)}/></label>
+      <button className="primary" onClick={()=>create(false)} disabled={emulated || !roster || action.pending || !!created}>수업 세션 생성</button>
+      <button onClick={()=>create(true)} disabled={action.pending || !!created}>가상 학생 67명으로 테스트 세션 생성</button>
+    </div>
+    <Notice message={action.error}/>
+    {created && <div className="row"><button onClick={() => saveCodes(created.codes)}>학생 개인 코드 CSV 저장</button>
+      <a className="button primary" href={href('admin',created.id)}>세션 열기</a></div>}
+    {!created && localStorage.getItem('matsci-last-admin') && <a className="button" href={href('admin',localStorage.getItem('matsci-last-admin')!)}>최근 세션 열기</a>}
+  </Panel>
+}
+const saveCodes = (codes: Code[]) => download('개인-입장-코드.csv', csv([['이름','조','개인 코드'], ...codes.map(c => [c.name,c.team,c.code])]), 'text/csv;charset=utf-8')
+
+function Shares({id}: {id: string}) {
+  const student = new URL(href('',id), location.href).href
+  const [qr, setQr] = useState('')
+  useEffect(() => { void QRCode.toDataURL(student, {width: 320, margin: 2}).then(setQr) }, [student])
+  return <Panel title="학생 접속">
+    {qr && <a href={qr} download="matsci-qr.png"><img className="qr" src={qr} alt="학생 접속 QR 코드"/></a>}
+    <div className="stack"><a href={student} target="_blank" rel="noreferrer">학생 입장 화면</a>
+      <a href={href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
+      {qr && <a href={qr} download="matsci-qr.png">QR 코드 다운로드</a>}
+      {location.hostname !== 'localhost' && !emulated && <p className="share-url">{student}</p>}
+      {emulated && <p className="muted">이 링크는 실행 중인 로컬 환경에서 사용합니다.</p>}
+    </div>
+  </Panel>
+}
+function Settings({rules, action}: {rules: Rules; action: Action}) {
+  const [edit, setEdit] = useState(rules)
+  const [fields, setFields] = useState(rules.fields.join(', '))
+  useEffect(()=>{setEdit(rules); setFields(rules.fields.join(', '))},[rules])
+  const controls = [
+    ['roundSeconds','라운드 제한 시간(초)'],['wrong','오답 감점'],['host','출제 조 점수'],
+    ['maxHints','최대 힌트 수'],['minHints','출제 조 득점에 필요한 최소 힌트 수'],
+    ['stop','힌트 종료 유사도(%)'],['cooldown','정답 제출 대기(초)']
+  ] as const
+  return <details><summary>시간 · 배점 · 출제 범위</summary>
+    <form className="formgrid" onSubmit={e=>{e.preventDefault(); void action.run('settings',{rules: {...edit,fields: fields.split(',').map(f=>f.trim()).filter(Boolean)}})}}>
+      {stages.map((stage,i)=>i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * 10}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
+      {controls.map(([key,label])=><label key={key}>{label}<input type="number" min="0" required value={edit[key]} onChange={e=>setEdit({...edit,[key]:+e.target.value})}/></label>)}
+      {edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
+      <label className="wide">포함할 분야, 쉼표로 구분<input placeholder="비워두면 전체 분야" value={fields} onChange={e=>setFields(e.target.value)}/></label>
+      <fieldset className="row wide"><legend>난이도</legend>{[1,2,3].map(level=><label key={level} className="check"><input type="checkbox" checked={edit.levels.includes(level)} onChange={e=>setEdit({...edit,levels:e.target.checked?[...edit.levels,level]:edit.levels.filter(v=>v!==level)})}/>{level}</label>)}</fieldset>
+      <label className="check wide"><input type="checkbox" checked={edit.codes} onChange={e=>setEdit({...edit,codes:e.target.checked})}/>개인 코드 필수</label>
+      <button className="primary" disabled={action.pending}>설정 저장</button>
+    </form>
+  </details>
+}
+
+function parseVocabulary(raw: string, file: string) {
+  if (!file.toLowerCase().endsWith('.csv')) return JSON.parse(raw)
+  const records: string[][] = []
+  let row: string[] = [], field = '', quoted = false
+  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g,'\n').trimEnd() + '\n'
+  for (let i=0; i<text.length; i++) {
+    const char = text[i]
+    if (char === '"') {
+      if (quoted && text[i+1] === '"') { field += '"'; i++ }
+      else quoted = !quoted
+    } else if (!quoted && (char === ',' || char === '\n')) {
+      row.push(field.trim())
+      field = ''
+      if (char === '\n') { if (row.some(Boolean)) records.push(row); row=[] }
+    } else field += char
+  }
+  const [header,...rows] = records
+  if (!header || quoted || rows.some(row => row.length !== header.length)) throw new Error('CSV 열 개수를 확인하세요.')
+  return rows.map(row => Object.fromEntries(header.map((key,i)=>[
+    key,key === 'difficulty' ? Number(row[i]) : key === 'eligible' ? row[i] !== 'false'
+    : key === 'aliases' || key === 'related' ? row[i].split('|').map(v=>v.trim()).filter(Boolean) : row[i]
+  ])))
+}
+
+function Admin({state, id, now}: {state: State; id: string; now: number}) {
+  const control = useDoc<Control>(`sessions/${id}/private/control`)?.value
+  const [roster, setRoster] = useState<Member[]>()
+  useEffect(() => onSnapshot(collection(db, `sessions/${id}/teams`), snapshot => {
+    setRoster(snapshot.docs.flatMap(entry => (entry.data() as Room).roster.map(member => ({...member, team: entry.id}))))
+  }), [id])
+  const live = useDoc<Live>(`sessions/${id}/private/live`)?.value
+  const action = useAction(id)
+  const [word, setWord] = useState('전위')
+  const [group, setGroup] = useState('1')
+  const [points, setPoints] = useState('0')
+  const [file, setFile] = useState<File | null>(null)
+  const [newRoster, setNewRoster] = useState<File | null>(null)
+  const [codes, setCodes] = useState<Code[]>([])
+  const [message, setMessage] = useState('')
+  async function exportResults(format: string) {
+    const result = await action.run<{state: State; rounds: Live[]}>('export')
+    if (!result) return
+    if (format === 'json') return download('matsci-results.json',JSON.stringify(result,null,2),'application/json')
+    const rows: unknown[][] = [['구분','라운드','조','항목','정답 여부','점수 또는 유사도']]
+    for (const team of teams) rows.push(['최종','',''+team,'합계','',result.state.scores[team].points])
+    for (const round of result.state.completed) {
+      rows.push(['정답',round.number,round.number,result.rounds.find(entry=>entry.number===round.number)?.answer || '','',''])
+      for (const hint of round.hints) rows.push(['힌트',round.number,round.number,hint.word,'',hint.score])
+      for (const team of teams) rows.push(['라운드 점수',round.number,team,'','',round.gains[team]])
+    }
+    result.rounds.forEach(round=>round.guesses.forEach(g=>rows.push(['정답 제출',round.number,g.team,g.guess,g.correct?'정답':'오답',g.points])))
+    download('matsci-results.csv',csv(rows),'text/csv;charset=utf-8')
+  }
+  async function importFile(type: 'vocab'|'manageRoster') {
+    try {
+      const selected = type === 'vocab' ? file : newRoster
+      if (!selected) return
+      const raw = await selected.text()
+      const response = await action.run<{codes?: Code[]}>(type,type==='vocab' ? {words:parseVocabulary(raw,selected.name)} : {roster:JSON.parse(raw)})
+      if (response) {
+        setCodes(response.codes || [])
+        setMessage(type==='vocab' ? '용어집을 저장했습니다.' : '새 명단과 입장 코드를 만들었습니다.')
+      }
+    } catch (failure) { action.setError(optionalMessage(failure)) }
+  }
+  if (!control || !roster) return <p role="status">관리 정보를 불러오는 중입니다.</p>
+  const round = state.round
+  const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === 10)
+    && (state.stage !== 3 || Object.keys(control.selected).length === 10)
+  return <div className="columns"><div className="stack">
+    <Panel title="게임 진행">
+      <div className="row">
+        {state.stage === 1 && <label className="grow">모의 게임 정답<input value={word} onChange={e=>setWord(e.target.value)} maxLength={80}/></label>}
+        {canAdvance && <button className="primary" disabled={action.pending} onClick={()=>action.run('stage',{stage:state.stage+1,word})}>{stages[state.stage+1]} 시작</button>}
+        {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
+        {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
+        {state.stage===4 && round?.closed && round.number<10 && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 라운드</button>}
+      </div>
+      <Notice message={action.error}/>
+      {state.stage === 3 && <div className="row"><p>{Object.keys(control.selected).length} / 10조 확정</p><button disabled={action.pending || state.paused} onClick={()=>action.run('extendSelection')}>선택 시간 1분 연장</button></div>}
+      {state.stage >= 3 && <details><summary>비공개 출제 단어</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
+      {round && live && <details><summary>비공개 제출 기록 · {live.answer}</summary>{live.guesses.map((guess,i)=><GuessLine guess={guess} key={i}/>)}</details>}
+    </Panel>
+    {state.stage === 5 ? <Result id={id} state={state} display={false}/> : <Arena state={state} now={now} answer={live?.answer}/>}
+    {state.stage===2 && round && <WordForm round={round} action={action} admin disabled={state.paused || now>=state.deadline} key={round.key}/>}
+    <Panel title="접속 현황"><div className="team-grid">{teams.map(team=>{
+      const people = roster.filter(m=>m.team===team)
+      return <details key={team}><summary>{teamLabel(team)} · {people.filter(m=>now-(m.seen||0)<70000).length}/{people.length}명</summary>
+        <ul className="roster">{people.map(m=><li key={m.id}><span>{m.name} {m.uid && control.leaders[team]===m.uid && <small>조장</small>}</span>
+          {m.uid && <div className="row"><button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button><button disabled={action.pending} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div>}</li>)}</ul></details>
+    })}</div></Panel>
+  </div><aside className="stack">
+    <Shares id={id}/>
+    {state.demo && <Panel title="테스트 조 전환">
+      <p className="muted">조를 열고 미리 입력된 가상 학생 이름으로 참가하세요.</p>
+      <div className="row">{teams.map(team=><a className="button" key={team} target="_blank" rel="noreferrer" href={`${href('',id)}&test=${team}`}>{teamLabel(team)}</a>)}</div>
+    </Panel>}
+    <Panel title="세션 관리">
+      <Settings rules={control.rules} action={action}/>
+      <details><summary>조 점수 수정</summary><form className="formgrid" onSubmit={e=>{e.preventDefault();void action.run('points',{team:group,points})}}>
+        <label>조<select value={group} onChange={e=>setGroup(e.target.value)}>{teams.map(team=><option key={team} value={team}>{teamLabel(team)}</option>)}</select></label>
+        <label>새 총점<input type="number" required value={points} onChange={e=>setPoints(e.target.value)}/></label><button disabled={action.pending}>점수 적용</button>
+      </form></details>
+      {state.stage === 0 && <details><summary>학생 명단 · 용어집</summary>
+        <label>명단 JSON<input type="file" accept=".json" onChange={e=>setNewRoster(e.target.files?.[0] || null)}/></label>
+        <button disabled={!newRoster || action.pending} onClick={()=>{if(confirm('명단과 현재 접속을 교체할까요?')) void importFile('manageRoster')}}>명단 교체</button>
+        {!!codes.length && <button onClick={()=>saveCodes(codes)}>새 입장 코드 저장</button>}
+        <label>용어집 CSV 또는 JSON<input type="file" accept=".json,.csv" onChange={e=>setFile(e.target.files?.[0] || null)}/></label>
+        <div className="row"><button disabled={!file || action.pending} onClick={()=>importFile('vocab')}>용어집 교체</button>
+        <button disabled={action.pending} onClick={async()=>{const out=await action.run<{words: unknown}>('vocab');if(out) download('materials-vocabulary.json',JSON.stringify(out.words,null,2),'application/json')}}>현재 용어집 받기</button></div>
+      </details>}
+      <p className="online" role="status">{message}</p>
+      <details><summary>내보내기 · 초기화</summary>
+        <div className="row"><button disabled={action.pending} onClick={()=>exportResults('csv')}>CSV 내보내기</button><button disabled={action.pending} onClick={()=>exportResults('json')}>JSON 내보내기</button></div>
+        <div className="row"><button disabled={action.pending} onClick={()=>{if(confirm('점수와 라운드를 초기화할까요?')) void action.run('reset')}}>게임 초기화</button>
+        <button className="danger" disabled={action.pending} onClick={async()=>{if(confirm('이 세션의 명단과 결과를 영구 삭제할까요?')){const done=await action.run('delete');if(done)location.hash=href('admin','')}}}>세션 삭제</button></div>
+      </details>
+    </Panel>
+  </aside></div>
+}
+
+function App() {
+  const {mode,id} = useRoute()
+  const [identity, setIdentity] = useState<{user: User | null; admin: boolean}>()
+  const [session, setSession] = useState('')
+  const [clockOffset, setClockOffset] = useState(0)
+  const realNow = useNow()
+  const now = realNow + clockOffset
+  useEffect(() => onIdTokenChanged(auth, async user => {
+    const claims = user ? (await user.getIdTokenResult().catch(() => undefined))?.claims : undefined
+    setIdentity({user, admin: claims?.admin === true})
+  }), [])
+  const snapshot = useDoc<State>(id ? `sessions/${id}` : '')
+  const state = snapshot?.value
+  const round = state?.round
+  useEffect(() => {
+    if (!configured || !id) return
+    let cancelled = false
+    const sync = async () => {
+      const before = Date.now()
+      const out = await invoke<{time: number}>('clock').catch(() => undefined)
+      if (out && !cancelled) setClockOffset(out.time - (before + Date.now())/2)
+    }
+    void sync()
+    const timer = setInterval(sync, 180000)
+    return () => {cancelled = true;clearInterval(timer)}
+  }, [id])
+  useEffect(() => {
+    if (!identity?.user || !round || round.closed || state?.paused || now < round.deadline) return
+    void invoke('tick',{id}).catch(()=>undefined)
+  }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
+  let content
+  if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
+  else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
+  else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
+  else if (!id && mode === 'admin') content = <AdminHome id={id}/>
+  else if (!id) content = <><div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
+    <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'}>
+      <form className="formgrid" onSubmit={e=>{e.preventDefault();location.hash=href(mode,session.trim())}}>
+        <label>세션 코드<input required pattern="[a-zA-Z0-9_\-]{1,64}" value={session} onChange={e=>setSession(e.target.value)} placeholder="교수자가 제공한 코드"/></label>
+        <button className="primary">세션 열기</button>
+      </form><p className="muted">교수자가 제공한 QR 코드로 바로 접속할 수 있습니다.</p>
+    </Panel></>
+  else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
+  else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
+  else if (mode === 'display') content = state.stage === 5 ? <Result state={state} id={id} display/> : <Arena state={state} now={now} display/>
+  else if (mode === 'admin') content = <Admin state={state} id={id} now={now} key={id}/>
+  else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
+  else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
+  return <div className={mode === 'display' ? 'app projector' : 'app'}>
+    <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
+      <nav aria-label="게임 화면">
+        {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
+          : <><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
+      </nav></header>
+    <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
+  </div>
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>)

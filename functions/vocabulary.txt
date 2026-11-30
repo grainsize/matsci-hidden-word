@@ -1,0 +1,336 @@
+# 결정구조 및 결정학
+결정|Crystal||구성 원자나 분자가 장거리 주기성을 갖는 고체|1
+비정질|Amorphous solid|비정질 고체|장거리 주기성이 없는 고체|1
+단결정|Single crystal||전체에 걸쳐 하나의 결정 방위를 갖는 고체|1
+다결정|Polycrystal||방위가 다른 여러 결정립으로 이루어진 고체|1
+결정격자|Crystal lattice|공간격자|결정의 병진 대칭을 나타내는 주기적 점 배열|1
+단위격자|Unit cell|단위포|병진 반복으로 전체 격자를 생성하는 공간 영역|1
+격자상수|Lattice parameter|격자 매개변수|단위격자의 모서리 길이와 각도를 나타내는 값|2
+면심입방구조|Face-centered cubic|FCC,면심입방,면심입방격자,Face centred cubic,Face centered cubic|입방 단위격자의 꼭짓점과 각 면 중심에 격자점이 있는 구조|1
+체심입방구조|Body-centered cubic|BCC,체심입방,체심입방격자,Body centred cubic,Body centered cubic|입방 단위격자의 꼭짓점과 몸체 중심에 격자점이 있는 구조|1
+조밀육방구조|Hexagonal close-packed|HCP,육방밀집구조,Hexagonal close packed|조밀충진 원자층이 ABAB 순서로 쌓인 구조|1
+단순입방구조|Simple cubic|SC|입방 단위격자의 꼭짓점에만 격자점이 있는 구조|1
+밀러지수|Miller indices|밀러 지수|격자축 절편의 역수비로 결정면의 방향을 나타내는 정수 지수|2
+결정방향|Crystallographic direction||격자 내 벡터를 결정축 성분으로 표현한 방향|2
+결정면|Crystallographic plane||결정의 격자점을 가로지르는 평면 또는 평면군|2
+조밀충진면|Close-packed plane|조밀충전면|결정에서 원자의 면밀도가 가장 큰 면|2
+배위수|Coordination number||기준 원자에 가장 가까운 이웃 원자의 수|1
+충진율|Atomic packing factor|APF,원자충진율|단위격자의 부피 중 유효 원자 구가 차지하는 비|2
+결정방위|Crystal orientation||외부 기준 좌표계에 대한 결정축의 방향 관계|2
+집합조직|Crystallographic texture|텍스처|다결정에서 결정립 방위가 특정 방향에 우세하게 분포하는 상태|2
+이방성|Anisotropy||측정 방향에 따라 물성이 달라지는 성질|1
+등방성|Isotropy||측정 방향에 따라 물성이 달라지지 않는 성질|1
+브라베 격자|Bravais lattice||삼차원 병진대칭을 분류한 14종의 공간 격자 중 하나|2
+역격자|Reciprocal lattice||회절 벡터를 표현하기 위해 실공간 격자에서 정의하는 격자|3
+브릴루앙 영역|Brillouin zone||역격자 공간에서 원점에 가장 가까운 점으로 이루어진 영역|3
+적층 순서|Stacking sequence||조밀충진 층의 상대적 위치가 반복되는 순서|2
+폴리타입|Polytype||같은 조성에서 층 적층 순서만 다른 결정 구조|3
+공간군|Space group||병진과 점 대칭을 포함한 결정의 모든 대칭 연산 집합|3
+점군|Point group||하나의 점을 고정하는 회전 반사 등 대칭 연산 집합|3
+# 결정결함
+공공|Vacancy|빈자리,격자공공|정상 격자점에서 원자가 빠진 점결함|1
+침입형 원자|Interstitial atom||정상 격자점 사이 공간을 점유한 원자|1
+치환형 원자|Substitutional atom||모재 원자가 차지할 격자점을 대신 점유한 원자|1
+점결함|Point defect||하나 또는 소수의 격자 위치에 국한된 구조 결함|1
+선결함|Line defect||결정 내에서 선을 따라 격자 왜곡이 이어지는 결함|1
+면결함|Planar defect||결정 내에서 면으로 확장된 구조 불연속|1
+전위|Dislocation||결정 격자의 미끄럼을 매개하는 선결함으로 버거스 벡터로 특징지어진다|1|슬립,버거스 벡터,칼날전위
+칼날전위|Edge dislocation|날전위,에지 전위|여분 반원자면 끝의 선결함으로 버거스 벡터와 전위선이 수직이다|2
+나사전위|Screw dislocation||원자면이 나선형으로 이어지고 버거스 벡터와 전위선이 평행한 전위|2
+혼합전위|Mixed dislocation||칼날과 나사 성분을 함께 갖는 전위|2
+버거스 벡터|Burgers vector||전위 주위를 순회한 버거스 회로의 닫힘 실패를 나타내는 벡터|2|전위,격자 왜곡
+적층결함|Stacking fault||결정의 정상적인 원자면 적층 순서가 국소적으로 어긋난 결함|2
+결정립계|Grain boundary|입계|결정 방위가 다른 인접 결정립의 경계|1
+쌍정계면|Twin boundary||서로 거울 대응하는 두 결정 영역의 경계|2
+입계편석|Grain boundary segregation||용질 원자가 결정립계에서 높은 농도로 집적되는 현상|3
+전위밀도|Dislocation density||단위 체적당 전위선의 전체 길이|2
+프렌켈 결함|Frenkel defect||격자점을 떠난 원자나 이온의 공공과 침입형 자리 쌍|2
+쇼트키 결함|Schottky defect||이온 결정에서 전하 중성을 유지하며 생기는 양이온과 음이온 공공 결함|2
+반자리 결함|Antisite defect||정렬 화합물에서 원자가 다른 원소의 부분격자를 점유한 결함|3
+부분전위|Partial dislocation||버거스 벡터가 완전한 격자 병진에 해당하지 않는 전위|3
+저각입계|Low-angle grain boundary||방위 차가 작고 전위 배열로 설명되는 결정립계|3
+고각입계|High-angle grain boundary||방위 차가 큰 인접 결정립 사이의 경계|3
+# 기계적 특성
+응력|Stress||재료 내부 면에 작용하는 단위 면적당 힘|1
+변형률|Strain||초기 길이 또는 형상으로 정규화한 변형의 척도|1
+탄성계수|Young modulus|영률,영의 계수,Young's modulus|단축 탄성 구간에서 정상응력과 정상변형률의 비|1
+전단탄성계수|Shear modulus||선형 탄성에서 전단응력과 전단변형률의 비|2
+푸아송비|Poisson ratio|포아송비,Poisson's ratio|단축 탄성변형에서 가로 변형률을 축 방향 변형률로 나눈 값의 음수|2
+탄성변형|Elastic deformation||하중을 제거하면 회복되는 변형|1
+소성변형|Plastic deformation||하중을 제거한 후에도 남는 비가역 변형|1
+항복강도|Yield strength||재료의 영구 변형이 시작되는 기준 응력|1
+인장강도|Ultimate tensile strength|UTS|인장시험의 공칭응력 최대값|1
+연신율|Elongation at break||파단 후 표점 거리 증가분을 최초 표점 거리로 나눈 비|1
+연성|Ductility||파단 전에 소성변형을 견디는 능력|1
+취성|Brittleness||소성변형이 거의 없이 파괴되는 경향|1
+인성|Toughness||파괴될 때까지 재료가 에너지를 흡수하는 능력|1
+경도|Hardness||국부 압입이나 긁힘에 저항하는 성질|1
+강성|Stiffness||부재 또는 재료가 탄성 변위에 저항하는 성질|1
+탄성회복|Elastic recovery||하중 제거 시 탄성변형분이 되돌아오는 현상|2
+가공경화|Work hardening|변형경화,Strain hardening|소성변형 중 증가한 전위의 상호작용으로 추가 변형 응력이 커지는 현상|1|전위밀도,소성변형
+네킹|Necking|목줄어듦|인장 변형 중 시편의 특정 구간에서 단면 수축이 집중되는 현상|2
+진응력|True stress||하중을 그 순간 시편의 단면적으로 나눈 응력|2
+공칭응력|Engineering stress||하중을 변형 전 단면적으로 나눈 응력|2
+진변형률|True strain||현재 길이와 초기 길이 비의 자연로그로 표현하는 축 방향 변형률|2
+공칭변형률|Engineering strain||초기 길이에 대한 길이 증가분의 비|2
+체적탄성계수|Bulk modulus||정수압 변화에 대한 상대 체적 변화의 저항을 나타내는 계수|2
+탄성한계|Elastic limit||하중을 제거한 뒤 영구 변형이 없는 최대 응력|2
+탄성변형에너지|Elastic strain energy||가역 변형으로 물체에 저장되는 역학 에너지|2
+압축강도|Compressive strength||압축 하중에서 재료가 견디는 최대 응력|1
+굴곡강도|Flexural strength||굽힘시험 중 파괴 시 바깥쪽 표면의 최대 응력|2
+응력변형률곡선|Stress strain curve||재료의 하중 반응을 응력과 변형률로 표현한 곡선|1
+항복점 연신|Yield point elongation||상항복 이후 비균일 소성 흐름으로 나타나는 변형률 구간|3
+뤼더스 밴드|Luders band||특정 강에서 항복 시 시편을 따라 퍼지는 국소 소성변형대|3
+# 소성변형 및 전위 거동
+슬립|Slip|미끄럼|특정 결정면과 방향을 따라 전위가 이동하여 발생하는 전단 소성변형|1|전위,슬립계
+슬립계|Slip system||슬립면과 해당 면에 놓인 슬립 방향의 조합|2
+쌍정|Twinning||결정 일부가 전단되어 모결정과 대칭 관계인 방위를 형성하는 현상|2
+전위활주|Dislocation glide||전위가 버거스 벡터를 포함하는 활주면을 따라 이동하는 운동|2
+전위상승|Dislocation climb||공공의 흡수나 방출로 칼날전위가 활주면 밖으로 이동하는 과정|3
+교차슬립|Cross-slip||나사전위가 동일 버거스 벡터를 공유하는 다른 슬립면으로 옮겨가는 과정|3
+분해전단응력|Resolved shear stress||외부 응력을 특정 슬립면의 슬립 방향 성분으로 투영한 전단응력|2
+임계분해전단응력|Critical resolved shear stress|CRSS|슬립계를 활성화하는 데 필요한 최소 분해전단응력|3
+슈미트 인자|Schmid factor||하중축과 슬립면 법선 및 슬립 방향 사이 방향 코사인의 곱|3
+전위집적|Dislocation pile-up||이동 전위가 입계 등 장애물 앞에 줄지어 축적되는 상태|3
+프랭크 리드 소스|Frank Read source|프랭크-리드 전위원|고정점 사이 전위가 응력에 휘어지며 전위 고리를 반복 방출하는 원천|3
+동적회복|Dynamic recovery||가공 중 전위의 재배열과 소멸로 축적 에너지가 감소하는 과정|3
+동적재결정|Dynamic recrystallization|DRX|고온 변형 중 새로운 저전위밀도 결정립이 형성되고 성장하는 과정|3
+가공경화지수|Strain hardening exponent||진응력과 소성 진변형률의 거듭제곱 관계에서 나타나는 지수|2
+변형률속도|Strain rate||시간에 따른 변형률의 변화율|2
+삼중점|Triple junction||세 결정립의 경계가 만나는 위치|2
+포레스트 전위|Forest dislocation||활주면을 관통하며 다른 전위의 이동에 장애를 만드는 전위|3
+전위 셀|Dislocation cell||변형 재료에서 전위가 벽에 집중되고 내부 밀도가 낮은 구조|3
+# 강화기구
+고용강화|Solid solution strengthening||고용 용질이 만드는 국부 변형장이 전위 이동을 저지하여 강도를 높이는 기구|2
+석출강화|Precipitation strengthening||미세 석출물이 전위 이동을 방해해 강도를 높이는 기구|2|시효경화,석출물,오로완 기구
+결정립 미세화|Grain refinement||평균 결정립 크기를 작게 만드는 조직 제어 과정|2
+홀페치 관계|Hall Petch relation|홀-페치 관계|항복강도가 결정립 크기의 역제곱근에 비례해 증가하는 관계|3
+오로완 기구|Orowan mechanism||비전단성 입자를 지나는 전위가 휘어져 입자 주변에 고리를 남기는 기구|3
+석출물 전단|Precipitate shearing||활주 전위가 장애물인 석출물을 가르며 통과하는 과정|3
+분산강화|Dispersion strengthening||분산된 안정 미립자가 전위 운동을 방해하여 강도를 높이는 기구|2
+석출물|Precipitate||과포화 고용체에서 확산에 의해 형성된 별도 상의 입자|2
+정합계면|Coherent interface||양쪽 상의 원자면이 계면에서 연속적으로 이어지는 경계|3
+비정합계면|Incoherent interface||양쪽 상의 원자 배열이 계면에서 규칙적으로 대응하지 않는 경계|3
+과시효|Overaging||지나친 시효로 석출물이 조대화되어 최대 강도 이후 강도가 감소하는 현상|2
+시효경화|Age hardening||용체화 후 시효를 통해 석출물이 형성되며 합금이 경화하는 현상|2|석출강화,인공시효
+전위고착|Dislocation pinning||용질 원자나 장애물에 의해 전위 움직임이 구속되는 현상|2
+코트렐 분위기|Cottrell atmosphere||전위의 변형장에 의해 그 주위에 모인 침입형 용질 원자|3
+정합 변형률|Coherency strain||정합계면에서 격자 불일치를 수용하기 위해 발생하는 변형률|3
+# 확산 및 열역학
+확산|Diffusion||열적 원자 운동으로 종이 공간적으로 이동하는 수송 과정|1|농도 구배,확산계수
+자기확산|Self-diffusion||같은 물질의 원자들이 순 위치를 바꾸는 확산|2
+침입형 확산|Interstitial diffusion||작은 원자가 격자 틈새 사이를 이동하는 확산 기구|2
+공공 확산|Vacancy diffusion||원자가 인접 공공과 위치를 교환하며 이동하는 확산 기구|2
+활성화에너지|Activation energy||열적 과정이 진행되는 데 넘어야 하는 에너지 장벽|2
+확산계수|Diffusion coefficient|확산율|농도 구배와 확산 플럭스의 비례 계수|2
+픽의 제1법칙|Fick first law|픽 1법칙,Fick's first law|확산 플럭스가 농도 구배의 반대 방향으로 비례한다는 법칙|2
+픽의 제2법칙|Fick second law|픽 2법칙,Fick's second law|확산 때문에 농도 분포가 시간에 따라 변하는 미분 방정식|3
+아레니우스 관계|Arrhenius relation||온도 의존 속도가 절대온도의 역수에 대해 지수 함수 형태를 따른다는 관계|2
+자유에너지|Gibbs free energy|깁스 자유에너지|일정 온도와 압력에서 평형을 결정하는 퍼텐셜로 엔탈피에서 온도와 엔트로피의 곱을 뺀 값|2
+엔탈피|Enthalpy||내부에너지에 압력과 부피의 곱을 더한 상태함수|1
+엔트로피|Entropy||가능한 미시상태의 수와 관련된 열역학 상태량|1
+화학퍼텐셜|Chemical potential||정해진 조건에서 성분의 양 변화에 따른 자유에너지의 변화율|3
+평형|Thermodynamic equilibrium|열역학적 평형|거시 상태 변화의 구동력이 사라지고 적절한 퍼텐셜이 최소인 상태|1
+계면에너지|Interfacial energy||계면을 단위 면적만큼 추가로 형성하는 데 드는 가역 자유에너지|2
+농도 구배|Concentration gradient||공간 위치에 따른 농도 변화의 방향과 크기|1
+확산 플럭스|Diffusion flux||단위 면적을 단위 시간 동안 통과하는 확산 입자의 양|2
+입계 확산|Grain boundary diffusion||결정립계를 따라 빠르게 일어나는 물질 이동|2
+파이프 확산|Pipe diffusion||전위심을 따라 진행되는 빠른 확산|3
+커켄달 효과|Kirkendall effect||두 성분의 확산 속도 차로 접합부의 불활성 표지가 이동하는 효과|3
+활동도|Chemical activity||비이상계의 화학퍼텐셜에 들어가는 유효 농도의 척도|3
+표면에너지|Surface energy||자유 표면을 단위 면적만큼 생성하는 데 필요한 에너지|2
+열용량|Heat capacity||물체의 온도를 단위만큼 높이는 데 필요한 열량|1
+# 상태도 및 상변태
+상|Phase||조성과 구조 및 성질이 균일한 계의 일부|1
+상평형|Phase equilibrium||상 사이 성분의 화학퍼텐셜이 같아 순변화가 없는 상태|2
+상태도|Phase diagram|평형상태도|온도와 조성 등 조건에 따라 안정한 상을 나타낸 도표|1
+고용체|Solid solution||용질 원자가 모재 격자 내에 들어간 단일 고체상|1
+고용한계|Solubility limit||주어진 조건에서 단일 상에 용해될 수 있는 최대 용질 농도|2
+공정반응|Eutectic reaction||하나의 액상이 냉각 중 두 고상으로 분해되는 불변 반응|2
+공석반응|Eutectoid reaction||하나의 고상이 냉각 중 두 고상으로 분해되는 불변 반응|2
+포정반응|Peritectic reaction||액상과 기존 고상이 반응하여 새로운 고상을 형성하는 불변 반응|3
+지렛대 법칙|Lever rule||두 상 영역에서 연결선 길이 비로 상의 분율을 계산하는 방법|2
+액상선|Liquidus||그 위에서 합금이 완전히 액상인 상경계|2
+고상선|Solidus||그 아래에서 합금이 완전히 고상인 상경계|2
+솔부스선|Solvus||하나의 고용체 영역과 두 고상 영역의 경계|3
+핵생성|Nucleation||새 상이 성장할 수 있는 임계 크기 이상의 작은 영역을 형성하는 과정|1
+성장|Phase growth||기존 핵 또는 상계면이 이동하여 새 상의 크기가 증가하는 과정|1
+균질핵생성|Homogeneous nucleation||기존 이종 계면의 도움 없이 모상 내부에서 핵이 생기는 과정|2
+불균질핵생성|Heterogeneous nucleation||기존 계면이나 입자 위에서 에너지 장벽이 낮아져 핵이 생기는 과정|2
+과냉각|Undercooling|Supercooling|액상 또는 모상이 평형 변태 온도보다 낮은 온도에도 남아 있는 정도|1
+마르텐사이트|Martensite||급랭 중 확산 없는 협동 전단으로 형성되는 과포화 상|2|오스테나이트,담금질
+베이나이트|Bainite||강에서 펄라이트와 마르텐사이트 형성 온도 사이에 나타나는 페라이트 기반 미세조직|3
+펄라이트|Pearlite||공석 변태로 형성된 페라이트와 시멘타이트의 층상 조직|2
+페라이트|Ferrite|알파철,Alpha iron|탄소 고용도가 낮은 체심입방 철 기반 고용체|2
+오스테나이트|Austenite|감마철,Gamma iron|탄소를 비교적 많이 고용할 수 있는 면심입방 철 기반 고용체|2
+시멘타이트|Cementite|Fe3C|강과 주철에 나타나는 철 탄화물|2
+스피노달 분해|Spinodal decomposition||자유에너지 곡률이 음인 영역에서 작은 조성 요동이 핵생성 장벽 없이 커지는 분해|3
+과포화 고용체|Supersaturated solid solution||평형 고용한계보다 많은 용질을 유지하는 준안정 고용체|2
+정렬 변태|Ordering transformation||원자 종이 특정 부분격자를 우선 점유하면서 장거리 질서가 생기는 변태|3
+공정조성|Eutectic composition||고정 압력에서 공정반응을 일으키는 액상의 조성|2
+수지상정|Dendrite||응고 성장 중 가지를 뻗으며 형성되는 나뭇가지 모양 결정|2
+분배계수|Partition coefficient||계면 양쪽 상의 평형 용질 농도 비|3
+조성적 과냉각|Constitutional undercooling||응고 전면의 용질 구배로 실제 온도가 국부 액상선보다 낮아진 상태|3
+# 열처리
+어닐링|Annealing|소둔,풀림|가열 유지 및 냉각으로 잔류응력을 줄이거나 조직과 성질을 조절하는 열처리|1
+회복|Recovery||가열로 전위가 재배열되고 일부 소멸하여 저장 에너지가 낮아지는 과정|2
+재결정|Recrystallization||냉간 가공 조직이 변형이 적은 새로운 결정립으로 대체되는 과정|2
+결정립 성장|Grain growth||총 입계 에너지를 줄이는 방향으로 평균 결정립 크기가 증가하는 현상|2
+담금질|Quenching|급랭 열처리|고온에서 빠르게 냉각해 확산을 억제하고 비평형 조직을 얻는 열처리|1
+뜨임|Tempering|템퍼링|담금질한 강을 다시 가열해 경도와 인성의 균형을 개선하는 열처리|1
+노멀라이징|Normalizing|불림|강을 오스테나이트화한 후 공랭하여 균일한 조직을 얻는 열처리|2
+용체화처리|Solution treatment|용체화|고온 유지로 석출물이나 제2상을 고용체에 용해하는 열처리|2
+시효|Aging||시간 경과에 따라 준안정 재료의 조직과 물성이 변하는 과정|1
+자연시효|Natural aging||용체화 및 냉각한 합금이 실온에서 시효하는 과정|2
+인공시효|Artificial aging||실온보다 높은 온도에서 시효를 가속하는 과정|2
+냉각속도|Cooling rate||시간에 따른 온도 감소율|1
+TTT 선도|Time temperature transformation diagram|TTT|등온 유지 시 변태 시작과 종료를 온도와 시간에 따라 표시한 도표|2
+CCT 선도|Continuous cooling transformation diagram|CCT|연속 냉각 중의 상변태를 냉각곡선에 따라 나타낸 도표|2
+임계냉각속도|Critical cooling rate||경화에 필요한 목표 조직을 얻기 위해 요구되는 최소 냉각 속도|3
+경화능|Hardenability||담금질한 강의 단면 깊이 방향으로 경화가 이루어지는 능력|2
+침탄|Carburizing||탄소를 강 표면에 확산시켜 표면 경화능을 높이는 열화학 처리|2
+질화|Nitriding||질소를 재료 표면에 확산시켜 경질 질화물을 형성하는 처리|2
+구상화|Spheroidization||층상 또는 연속 탄화물을 둥근 입자 형태로 바꾸는 열처리|3
+오스템퍼링|Austempering||강을 베이나이트 변태 구간에 유지하여 베이나이트 조직을 얻는 열처리|3
+잔류 오스테나이트|Retained austenite||담금질 완료 후에도 다른 상으로 변태하지 않고 남은 오스테나이트|3
+# 파괴 및 피로
+균열|Crack||재료 내부 또는 표면에 존재하는 날카로운 분리 불연속|1
+응력집중|Stress concentration||형상 불연속 주위에 공칭값보다 큰 국부 응력이 발생하는 현상|2
+응력확대계수|Stress intensity factor||선형 탄성 균열 끝 근방 응력장의 크기를 정하는 계수|3
+파괴인성|Fracture toughness||균열이 있는 재료가 불안정 균열 전파에 저항하는 척도|2
+연성파괴|Ductile fracture||큰 소성변형과 미세공동의 성장 및 합체를 동반하는 파괴|1
+취성파괴|Brittle fracture||소성변형이 거의 없이 균열이 빠르게 전파하는 파괴|1
+벽개파괴|Cleavage fracture||특정 결정면을 따라 결합이 끊기며 진행되는 취성 파괴|2
+입계파괴|Intergranular fracture||균열이 결정립계를 우선 경로로 삼는 파괴|2
+입내파괴|Transgranular fracture||균열이 경계를 따르기보다 결정립 내부를 통과하는 파괴|2
+딤플|Dimple||미세공동 합체로 생긴 연성 파단면의 오목한 흔적|2
+미세공동|Microvoid||포함물 근처 등에서 소성변형 중 발생하는 미세한 빈 공간|2
+피로|Fatigue||반복 하중 아래에서 균열 생성과 성장으로 손상이 누적되는 현상|1|균열전파,피로수명
+피로한도|Fatigue limit|Endurance limit|특정 재료가 매우 많은 주기를 파괴 없이 견딜 수 있는 응력 진폭의 한계|2
+피로수명|Fatigue life||정해진 반복 응력이나 변형률에서 파손되기까지의 주기 수|1
+피로균열|Fatigue crack||반복 하중 아래 생성되고 주기당 조금씩 자라는 균열|2
+균열전파|Crack propagation||구동력에 의해 기존 균열의 첨단 위치가 이동하는 과정|2
+파리스 법칙|Paris law||안정 피로 균열성장 구간에서 주기당 성장률과 응력확대계수 범위를 연결하는 멱법칙|3
+스트라이에이션|Fatigue striation|피로 줄무늬|피로 균열 성장 시 파단면에 반복적으로 생긴 가는 줄무늬|3
+균열닫힘|Crack closure||하중 주기의 일부 동안 균열면이 서로 닿아 유효 구동력을 줄이는 현상|3
+피로균열성장 하한계|Fatigue crack growth threshold||주어진 조건에서 피로 균열 성장이 관측되기 시작하는 응력확대계수 범위|3
+고주기 피로|High cycle fatigue|HCF|대부분 탄성 반응이며 많은 반복을 거쳐 파손되는 피로 영역|2
+저주기 피로|Low cycle fatigue|LCF|반복 소성변형으로 비교적 적은 주기에서 파손되는 피로 영역|2
+노치|Notch||국부 응력집중을 유발하는 홈이나 절개 형상|1
+그리피스 기준|Griffith criterion||균열 성장으로 방출되는 탄성에너지와 새 표면 생성 비용을 비교하는 기준|3
+J 적분|J integral||탄소성 균열 끝 에너지 방출과 관련된 경로 독립 적분|3
+# 크리프 및 고온 특성
+크리프|Creep||일정 하중에서 시간에 따라 계속 진행되는 변형|1
+응력완화|Stress relaxation||변형률을 일정하게 유지할 때 응력이 시간에 따라 감소하는 현상|2
+정상상태 크리프|Steady state creep|2차 크리프|경화와 회복이 균형을 이루어 변형률 속도가 거의 일정한 크리프 구간|2
+전위 크리프|Dislocation creep||전위의 활주와 상승이 고온 변형을 지배하는 크리프 기구|3
+확산 크리프|Diffusion creep||확산에 의한 원자 이동이 결정립의 형태를 바꾸는 고온 변형 기구|3
+입계미끄러짐|Grain boundary sliding||응력 하에서 인접 결정립이 서로의 경계를 따라 상대 이동하는 현상|3
+크리프 파단|Creep rupture||고온 지속 하중으로 누적된 크리프 손상이 재료의 파단을 일으키는 현상|2
+내열합금|Heat resistant alloy||높은 온도에서 강도나 산화 저항을 유지하도록 설계한 합금|1
+초합금|Superalloy||터빈 등 고온 부품을 위해 크리프와 환경열화 저항을 높인 고성능 합금|2
+나바로 헤링 크리프|Nabarro Herring creep||결정립 내부 격자 확산이 속도를 지배하는 확산 크리프|3
+코블 크리프|Coble creep||입계 확산이 속도를 지배하는 확산 크리프|3
+라슨 밀러 파라미터|Larson Miller parameter||크리프 파단 시간과 온도의 상호관계를 정리하는 매개변수|3
+# 부식 및 환경열화
+부식|Corrosion||화학 또는 전기화학 반응에 의한 재료의 열화|1
+산화|Oxidation||물질이 전자를 잃는 반응 또는 산소와 결합하는 과정|1
+부동태|Passivity|수동태|보호 표면막으로 인해 금속의 용해 속도가 크게 낮아진 상태|2
+공식|Pitting corrosion|점부식|보호막이 국소적으로 파괴되어 작은 구멍이 깊게 자라는 부식|2
+갈바닉 부식|Galvanic corrosion|이종금속 부식|전해질에 연결된 서로 다른 전위의 재료 중 양극 쪽에 집중되는 부식|2
+응력부식균열|Stress corrosion cracking|SCC|특정 부식 환경과 인장응력이 함께 작용하여 생기는 균열|3
+수소취성|Hydrogen embrittlement||흡수된 수소 때문에 금속의 연성 또는 파괴 저항이 감소하는 현상|2
+수소확산|Hydrogen diffusion||금속 또는 다른 재료 내부에서 수소 원자가 이동하는 과정|2
+산화피막|Oxide film||산화 반응으로 재료 표면을 덮은 산화물 층|1
+전기화학적 부식|Electrochemical corrosion||양극의 재료 용해와 음극의 환원 반응이 결합된 부식|2
+틈부식|Crevice corrosion||좁은 틈에서 물질 이동이 제한되어 국부 화학 조건이 바뀌며 진행하는 부식|2
+음극방식|Cathodic protection||보호할 금속을 음극으로 분극시켜 금속의 산화 용해를 억제하는 방법|2
+희생양극|Sacrificial anode||더 쉽게 산화되어 보호 대상 금속의 전위를 내리는 양극|2
+부식전위|Corrosion potential||양극과 음극 반응의 전류가 균형을 이루는 부식계의 개방회로 전위|3
+타펠 기울기|Tafel slope||활성화 지배 구간에서 과전압과 전류밀도 상용로그의 관계를 나타내는 기울기|3
+푸르베 도표|Pourbaix diagram||전위와 pH에 따라 금속과 이온과 산화물의 열역학 안정 영역을 표시한 도표|3
+# 재료 종류
+금속|Metal||전도 전자가 이동 가능하여 일반적으로 전도성과 소성변형 능력을 보이는 재료군|1
+세라믹|Ceramic||이온 또는 공유 결합이 흔한 무기 비금속 재료군|1
+고분자|Polymer||반복 단위가 연결된 긴 사슬 분자를 이루는 재료|1
+복합재료|Composite material||구별되는 두 성분 이상을 조합하여 목표 물성을 얻는 재료|1
+철강|Steel||철을 주성분으로 하고 탄소 등을 함유한 합금군|1
+알루미늄 합금|Aluminum alloy||알루미늄을 기지로 삼아 경량화와 강도 등을 조절한 합금|1
+티타늄 합금|Titanium alloy||높은 비강도와 내식성이 필요한 부품에 쓰이는 티타늄 기반 합금|1
+니켈기 초합금|Nickel superalloy||니켈 기지와 안정한 석출상을 이용하여 고온 강도를 유지하는 초합금|2
+고엔트로피 합금|High entropy alloy|HEA|여러 주요 금속 원소를 비슷한 농도로 포함하도록 설계한 합금군|2
+형상기억합금|Shape memory alloy|SMA|온도 또는 응력에 따른 가역 마르텐사이트 변태로 기존 형상을 회복하는 합금|2
+탄소섬유|Carbon fiber||탄소 결정의 배향을 이용하여 비강도와 비탄성률을 높인 섬유|1
+탄화물|Carbide||탄소가 금속 등 다른 원소와 결합하여 이루는 화합물|2
+질화물|Nitride||질소가 상대적으로 전기양성인 원소와 결합한 화합물|2
+열가소성 고분자|Thermoplastic||가열하면 연화되고 냉각하면 굳어 반복 성형이 가능한 고분자|1
+열경화성 고분자|Thermoset||경화 후 가교 결합망이 형성되어 다시 가열해도 용융 재성형이 어려운 고분자|1
+탄성체|Elastomer||큰 가역 변형이 가능한 고분자 재료|1
+벌크 금속 유리|Bulk metallic glass|BMG|밀리미터 이상의 두께에서도 비정질을 유지하도록 설계한 금속 합금|3
+스테인리스강|Stainless steel||크로뮴이 만드는 보호 피막으로 내식성을 높인 강|1
+주철|Cast iron||비교적 높은 탄소 함량을 가지는 주조용 철 합금군|1
+분말야금|Powder metallurgy|PM|금속 분말을 성형하고 결합하여 부품을 제조하는 공정군|2
+금속간화합물|Intermetallic compound||서로 다른 금속 원소가 비교적 일정한 조성과 질서 구조를 이루는 고체상|2
+지르코니아|Zirconia|ZrO2|상변태 강화 등에 활용되는 산화지르코늄 세라믹|2
+변태강화|Transformation toughening||균열 끝의 상변태 변형을 이용하여 균열 성장을 저지하는 강화 기구|3
+유리전이|Glass transition|Tg,유리전이온도|비정질 재료에서 분자 운동성이 크게 바뀌어 유리상과 고무상 거동이 전환되는 현상|2
+가교|Crosslinking||서로 다른 고분자 사슬 사이의 결합 연결이 형성되는 과정|2
+기지재|Matrix phase|매트릭스|복합재료의 강화재를 둘러싸는 연속상|1
+강화재|Reinforcement||복합재료에 첨가되어 하중 전달이나 목표 물성 향상에 기여하는 성분|1
+# 소성가공 및 제조
+압연|Rolling||회전하는 롤 사이로 재료를 통과시켜 두께나 단면을 바꾸는 가공|1
+단조|Forging||압축 하중으로 금속을 소성 변형시켜 원하는 형상으로 만드는 가공|1
+압출|Extrusion||재료를 다이 구멍으로 밀어 일정한 단면 제품을 만드는 공정|1
+인발|Drawing||봉이나 선을 다이 구멍을 당겨 통과시켜 단면을 줄이는 공정|1
+프레스|Press forming||프레스와 금형으로 재료에 힘을 가해 형상을 부여하는 가공|1
+딥드로잉|Deep drawing|심가공|펀치로 판재를 다이 속으로 끌어 넣어 깊은 용기형 제품을 만드는 공정|2
+스프링백|Springback||판재 성형 후 하중 제거로 탄성변형이 회복되며 형상이 되돌아가는 현상|2
+소성불안정|Plastic instability||작은 변형 교란이 증폭되며 소성변형이 국소화되는 현상|3
+주조|Casting||액체 재료를 주형에 채워 응고 후 형상을 얻는 공정|1
+용접|Welding||열이나 압력을 사용하여 부재를 재료 수준에서 접합하는 공정|1
+적층제조|Additive manufacturing|AM,3D 프린팅|디지털 모델에 따라 재료를 층별로 쌓아 부품을 만드는 공정군|1
+레이저 분말베드 용융|Laser powder bed fusion|LPBF,L-PBF|레이저로 분말층의 선택 영역을 녹여 적층하는 제조 공정|2
+전자빔 분말베드 용융|Electron beam powder bed fusion|EBPBF,EB-PBF|진공 내 전자빔으로 분말층을 선택 용융하는 적층 공정|3
+직접에너지증착|Directed energy deposition|DED|노즐로 공급한 분말 또는 와이어를 집중 열원으로 녹여 적층하는 공정|2
+와이어 아크 적층제조|Wire arc additive manufacturing|WAAM|전기 아크로 금속 와이어를 용융하여 쌓는 적층 공정|3
+잔류응력|Residual stress||외력이 제거된 상태에서도 재료 내부에 남는 자체 평형 응력|2
+소결|Sintering||분말 성형체를 가열하여 입자 사이 결합과 치밀화를 유도하는 과정|2
+열간가공|Hot working||재결정이 가능할 만큼 높은 온도에서 수행하는 소성가공|1
+냉간가공|Cold working||재결정 온도보다 낮은 조건에서 수행하는 소성가공|1
+열영향부|Heat affected zone|HAZ|용융하지 않았지만 용접 열로 미세조직과 물성이 변한 모재 영역|2
+용융지|Melt pool|용융풀|용접이나 적층제조 중 열원 부근의 국소 액상 영역|2
+용융부족|Lack of fusion|LOF|층이나 트랙 사이가 충분히 녹아 연결되지 않아 형성되는 결함|3
+기공|Porosity||고체 내부에 비어 있는 구멍 또는 그 부피 분율|1
+압탕|Riser||응고 수축을 보상할 액체 금속을 주물에 공급하는 여유부|2
+열간등방압가공|Hot isostatic pressing|HIP|고온에서 모든 방향으로 가스 압력을 가해 내부 기공을 줄이는 공정|3
+# 재료 분석 및 평가
+광학현미경|Optical microscope|OM|가시광선과 렌즈를 사용해 시편을 확대 관찰하는 장비|1
+주사전자현미경|Scanning electron microscopy|SEM,주사 전자 현미경|표면을 전자빔으로 주사하고 방출 신호를 측정해 영상을 만드는 분석법|1|TEM,전자빔,미세조직
+투과전자현미경|Transmission electron microscopy|TEM,투과 전자 현미경|얇은 시편을 통과한 전자를 이용해 내부 구조와 회절을 관찰하는 분석법|1|SEM,회절
+전자후방산란회절|Electron backscatter diffraction|EBSD|주사전자현미경 내 회절 패턴으로 결정 방위와 상을 판별하는 분석법|2
+엑스선 회절|X-ray diffraction|XRD,엑스선회절|결정면에 의한 엑스선 간섭을 측정하여 상과 격자 특성을 분석하는 방법|1
+에너지 분산형 엑스선 분광법|Energy dispersive X-ray spectroscopy|EDS,EDX|원소별 특성 엑스선 에너지로 시편 조성을 분석하는 분광법|2
+원자탐침단층촬영|Atom probe tomography|APT|전계 증발한 이온을 검출해 원자 규모의 삼차원 조성 분포를 재구성하는 분석법|3
+회절|Diffraction||산란 파동의 간섭이 특정 방향의 강도 증폭 또는 감소를 만드는 현상|1
+브래그 법칙|Bragg law||결정면 간격과 파장이 보강 회절 각도를 결정하는 관계|2
+인장시험|Tensile test||시편을 일축으로 당겨 탄성계수와 강도 및 연성을 평가하는 시험|1
+압축시험|Compression test||시편을 누르는 하중에 대한 변형과 파손 거동을 평가하는 시험|1
+피로시험|Fatigue test||반복 하중을 가해 균열 성장이나 파손 주기 수를 측정하는 시험|1
+경도시험|Hardness test||정해진 압입 또는 긁힘 조건에서 경도를 정량화하는 시험|1
+충격시험|Impact test||짧은 시간에 하중을 가해 파괴 과정에서 흡수한 에너지를 측정하는 시험|1
+나노인덴테이션|Nanoindentation||미소 하중과 침투 깊이를 측정하여 국소 경도와 탄성 특성을 구하는 방법|2
+미세조직|Microstructure||미시적 크기에서 보이는 결정립과 상 및 결함의 공간 배치|1
+파단면|Fracture surface||균열 전파로 부품이 분리될 때 생긴 표면|1
+주사탐침현미경|Scanning probe microscopy|SPM|미세 탐침으로 표면을 주사하여 형상이나 물성을 측정하는 방법군|2
+원자힘현미경|Atomic force microscopy|AFM|탐침과 시료 사이 힘에 따른 캔틸레버 변위를 이용한 표면 분석법|2
+시차주사열량법|Differential scanning calorimetry|DSC|온도 프로그램 중 시료와 기준물 사이 열유속 차이를 측정하는 열분석|2
+열중량분석|Thermogravimetric analysis|TGA|온도 또는 시간에 따른 시료 질량의 변화를 측정하는 열분석|2
+시차열분석|Differential thermal analysis|DTA|동일 가열 조건의 시료와 기준물 사이 온도 차이를 측정하는 분석법|3
+집속이온빔|Focused ion beam|FIB|초점을 맞춘 이온빔으로 미세 위치를 절삭하거나 영상화하는 기술|2
+샤르피 충격시험|Charpy impact test||진자 해머로 노치 시편을 파단하고 흡수 에너지를 기록하는 시험|2
+비커스 경도|Vickers hardness|HV|다이아몬드 사각뿔 압흔 크기로 계산하는 경도|2
+로크웰 경도|Rockwell hardness||예비 하중과 시험 하중 사이 압입 깊이 차로 결정하는 경도|2
+브리넬 경도|Brinell hardness|HBW|초경합금 구의 압흔 크기로 산출하는 경도|2
+푸리에 변환 적외선 분광법|Fourier transform infrared spectroscopy|FTIR|적외선 흡수 스펙트럼으로 결합 진동을 식별하는 분석법|2
+라만 분광법|Raman spectroscopy||빛의 비탄성 산란으로 진동 에너지 준위를 조사하는 분석법|2
+리트벨트 정련|Rietveld refinement||회절 패턴 전체를 모델에 맞춰 결정구조나 상분율을 추정하는 방법|3

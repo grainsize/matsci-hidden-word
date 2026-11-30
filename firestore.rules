@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() { return request.auth != null && request.auth.token.get("admin", false) == true; }
+    function identity(session) {
+      return /databases/$(database)/documents/sessions/$(session)/members/$(request.auth.uid);
+    }
+    match /sessions/{session} {
+      allow get: if true;
+      match /members/{uid} {
+        allow get: if admin() || (request.auth != null && request.auth.uid == uid);
+      }
+      match /teams/{team} {
+        allow list: if admin();
+        allow get: if admin() || (request.auth != null &&
+          get(identity(session)).data.team == team);
+      }
+      match /reveals/{round} {
+        allow get: if admin() || (request.auth != null && exists(identity(session)));
+      }
+      match /private/{id} {
+        allow get: if admin();
+      }
+    }
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,81 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
+const normalize = value => value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, '');
+const labels = word => [word.ko, word.en, ...word.aliases];
+const seed = fs.readFileSync(path.join(__dirname, 'vocabulary.txt'), 'utf8').trim().split('\n')
+  .filter(line => line.trim())
+  .reduce((result, line) => {
+    if (line.startsWith('# ')) {
+      result.field = line.slice(2);
+    } else {
+      const [ko, en, aliases = '', definition = '', difficulty = '2', related = ''] = line.split('|');
+      result.words.push({
+        id: en.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+        ko, en, aliases: aliases.split(',').filter(Boolean), field: result.field,
+        definition, related: related.split(',').filter(Boolean), difficulty: Number(difficulty),
+        eligible: Boolean(definition), vectorRef: null
+      });
+    }
+    return result;
+  }, {field: '', words: []}).words;
+
+function vocabulary(input) {
+  if (!Array.isArray(input) || input.length > 700) throw new Error('용어는 배열로 최대 700개까지 등록할 수 있습니다.');
+  const ids = new Set();
+  const names = new Map();
+  return input.map(item => {
+    const {id, ko, en, field, definition, difficulty} = item;
+    const aliases = item.aliases ?? [];
+    const related = item.related ?? [];
+    if (![id, ko, en, field, definition].every(s => typeof s === 'string' && s.trim() && s.length <= 350)
+      || !/^[a-z0-9_-]{1,100}$/.test(id) || ids.has(id)
+      || ![1, 2, 3].includes(difficulty)
+      || ![aliases, related].every(list => Array.isArray(list) && list.length <= 12 &&
+        list.every(s => typeof s === 'string' && s.trim() && s.length <= 100))) {
+      throw new Error('용어 ID, 정의, 난이도 또는 별칭 형식을 확인하세요.');
+    }
+    ids.add(id);
+    const clean = {id, ko, en, field, definition, difficulty, aliases, related, eligible: item.eligible !== false, vectorRef: null};
+    for (const label of labels(clean)) {
+      const key = normalize(label);
+      if (names.has(key) && names.get(key) !== id) throw new Error(`별칭이 중복됩니다. ${label}`);
+      names.set(key, id);
+    }
+    return clean;
+  });
+}
+
+function concept(value, words) {
+  const key = normalize(value);
+  const free = value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
+  const word = words.find(w => labels(w).some(label => normalize(label) === key));
+  return word
+    ? {key: word.id, text: [word.ko, word.en, word.definition, ...word.related].filter(Boolean).join('. ')}
+    : {key: `free:${free}`, text: free};
+}
+
+function candidates(words, fields, levels, excluded) {
+  const pool = words.filter(w => w.eligible && (!fields.length || fields.includes(w.field))
+    && levels.includes(w.difficulty) && w.id !== excluded);
+  if (pool.length < 50) throw new Error('선택한 분야와 난이도에 출제 가능 용어가 50개 이상 필요합니다.');
+  const {randomInt} = require('node:crypto');
+  const teams = Array.from({length: 10}, () => []);
+  const buckets = levels.map(level => pool.filter(word => word.difficulty === level));
+  const chosen = levels.map(() => []);
+  for (let count = 0; count < 50;) {
+    for (let i = 0; i < buckets.length && count < 50; i++) {
+      const bucket = buckets[i];
+      if (!bucket.length) continue;
+      chosen[i].push(bucket.splice(randomInt(bucket.length), 1)[0]);
+      count++;
+    }
+  }
+  const offset = randomInt(10);
+  chosen.flat().forEach((word, index) => teams[(offset + index) % 10].push({
+    id: word.id, ko: word.ko, en: word.en, difficulty: word.difficulty
+  }));
+  return teams;
+}
+
+module.exports = {normalize, concept, seed, candidates, vocabulary};

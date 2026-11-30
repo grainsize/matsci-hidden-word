@@ -1,0 +1,63 @@
+const {createHash} = require('node:crypto');
+const model = 'Xenova/multilingual-e5-small';
+const revision = '761b726dd34fb83930e26aab4e9ac3899aa1fa78';
+const version = 'e5-small-q8-v2';
+const hash = input => createHash('sha256').update(input).digest('hex');
+let pipeline;
+const pending = new Map();
+
+async function embed(text) {
+  if (!pipeline) {
+    pipeline = import('@huggingface/transformers').then(({pipeline, env}) => {
+      env.cacheDir = process.env.EMBEDDING_CACHE_DIR || '/tmp/matsci-model';
+      env.localModelPath = env.cacheDir;
+      return pipeline('feature-extraction', model, {
+        revision: revision, dtype: 'q8', device: 'cpu'
+      });
+    }).catch(error => {
+      pipeline = undefined;
+      throw error;
+    });
+  }
+  const extractor = await pipeline;
+  const tensor = await extractor(`query: ${text}`, {pooling: 'mean', normalize: true});
+  return Array.from(tensor.data);
+}
+
+function calculate(a, b) {
+  let dot = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    aa += a[i] ** 2;
+    bb += b[i] ** 2;
+  }
+  if (!aa || !bb || a.length !== b.length) throw new Error('임베딩 벡터를 확인할 수 없습니다.');
+  const cosine = dot / Math.sqrt(aa * bb);
+  return Math.round(Math.max(0, Math.min(99.9, (cosine - 0.78) / 0.155 * 100)) * 10) / 10;
+}
+
+async function cached(ref, produce, field) {
+  const key = ref.path;
+  if (!pending.has(key)) {
+    pending.set(key, (async () => {
+      const existing = (await ref.get()).data()?.[field];
+      if (existing !== undefined) return existing;
+      const value = await produce();
+      await ref.set({[field]: value});
+      return value;
+    })().finally(() => pending.delete(key)));
+  }
+  return pending.get(key);
+}
+
+async function similarity(db, a, b) {
+  if (a.key === b.key) return 100;
+  const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
+  return cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {
+    const vectors = await Promise.all([a, b].map((term, i) =>
+      cached(db.collection('embeddings').doc(keys[i]), () => embed(term.text), 'vector')));
+    return calculate(...vectors);
+  }, 'score');
+}
+
+module.exports = {embed, calculate, similarity, version};

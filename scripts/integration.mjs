@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+
+const host = process.env.MATSCI_EMULATOR_HOST || '127.0.0.1'
+const commandUrl = `http://${host}:5001/demo-matsci/asia-northeast3/command`
+const authUrl = `http://${host}:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`
+const dbUrl = `http://${host}:8080/v1/projects/demo-matsci/databases/(default)/documents`
+const response = (url, token, data) => fetch(url, {headers: {
+  ...(token ? {Authorization: `Bearer ${token}`} : {}),
+  ...(data ? {'Content-Type':'application/json'} : {})
+}, ...(data ? {method:'POST',body:JSON.stringify(data)} : {})})
+
+async function user() {
+  const login = await (await response(authUrl,null,{returnSecureToken:true})).json()
+  assert(login.idToken, JSON.stringify(login))
+  return login
+}
+async function call(token, action, data = {}, failure) {
+  const r = await response(commandUrl, token, {data:{action,...data}})
+  const outcome = await r.json()
+  if (failure) {
+    assert.equal(outcome.error?.status, failure, `${action}: ${JSON.stringify(outcome)}`)
+    return
+  }
+  assert(r.ok, `${action}: ${JSON.stringify(outcome)}`)
+  return outcome.result
+}
+async function read(path, token, allowed = true) {
+  const r = await response(`${dbUrl}/${path}`,token)
+  assert.equal(r.status,allowed ? 200 : 403,path)
+  return r.json()
+}
+function unmarshal(node) {
+  const [kind,value] = Object.entries(node)[0]
+  if (kind === 'mapValue') return Object.fromEntries(Object.entries(value.fields || {}).map(([key,v])=>[key,unmarshal(v)]))
+  if (kind === 'arrayValue') return (value.values || []).map(unmarshal)
+  if (kind === 'integerValue') return Number(value)
+  return value
+}
+const doc = ({fields}) => unmarshal({mapValue:{fields}})
+const adminAccount = await user()
+await call(adminAccount.idToken,'demoAdmin')
+const refreshed = await response(`http://${host}:9099/securetoken.googleapis.com/v1/token?key=demo`,null,
+  {grant_type:'refresh_token',refresh_token:adminAccount.refreshToken})
+const adminToken = (await refreshed.json()).id_token
+assert(adminToken,'refresh admin token')
+const {id} = await call(adminToken,'create',{demo:true})
+const publicPath = `sessions/${id}`
+const admin = (action, input = {}, error) => call(adminToken,action,{id,...input},error)
+const callStudent = (student, action, input = {}, error) => call(student.idToken,action,{id,...input},error)
+const publicState = async () => doc(await read(publicPath))
+const room = async (team, token) => doc(await read(`${publicPath}/teams/${team}`,token))
+const stage = (stage, word) => admin('stage',{stage,word})
+const groups = Array.from({length:10},(_,i)=>String(i+1))
+const leaders = Object.fromEntries(await Promise.all(groups.map(async team => {
+  const leader = await user()
+  await callStudent(leader,'join',{name:`테스트 ${team}-1`})
+  return [team,leader]
+})))
+const students = process.env.MATSCI_SKIP_LOAD ? [] : await Promise.all(groups.flatMap(team => Array.from(
+  {length:Number(team)<8 ? 6 : 5},(_,i)=>({team,name:`테스트 ${team}-${i+2}`})
+)).map(async data => ({...data,...await user()})))
+const start = Date.now()
+const joined = await Promise.allSettled(students.map(async student => {
+  await callStudent(student,'join',{name:student.name})
+  return student
+}))
+const failed = joined.filter(result => result.status === 'rejected')
+assert.equal(failed.length,0,failed.slice(0,4).map(entry=>entry.reason.message).join('\n'))
+console.log(`${10 + students.length} students joined, extra burst completed in ${Date.now()-start} ms`)
+assert.equal((await room('1',leaders['1'].idToken)).roster.filter(student=>student.uid).length,process.env.MATSCI_SKIP_LOAD ? 1 : 7)
+await read(`${publicPath}/teams/2`, leaders['1'].idToken, false)
+await read(`${publicPath}/teams`, leaders['1'].idToken, false)
+assert.equal((await read(`${publicPath}/teams`, adminToken)).documents.length, 10)
+await read(`${publicPath}/private/control`, leaders['1'].idToken, false)
+await read(`${publicPath}/private/roster`, null, false)
+await callStudent(leaders['1'],'stage',{stage:1},'PERMISSION_DENIED')
+await callStudent(await user(),'join',{name:'테스트 1-1'},'PERMISSION_DENIED')
+await stage(1)
+const exact = await callStudent(leaders['1'],'practice',{base:' 전위 ',word:'Dislocation'})
+const related = await callStudent(leaders['2'],'practice',{base:'전위',word:'버거스 벡터'})
+const reversed = await callStudent(leaders['3'],'practice',{base:'버거스 벡터',word:'전위'})
+const distant = await callStudent(leaders['4'],'practice',{base:'전위',word:'커피'})
+assert.equal(exact.score,100)
+assert.equal(related.score,reversed.score)
+assert(related.score > distant.score)
+console.log('Practice embeddings:', {alias:exact.score, related:related.score, distant:distant.score})
+await stage(2,'전위')
+let round = (await publicState()).round
+assert(!('answer' in round))
+await callStudent(leaders['5'],'practice',{base:'전위',word:'슬립'},'PERMISSION_DENIED')
+await admin('hint',{round:round.key,word:'Dislocation'},'FAILED_PRECONDITION')
+await admin('hint',{round:round.key,word:'버거스 벡터'})
+assert.equal((await publicState()).round.hints[0].score, related.score)
+const guess = (team, word, key=round.key) => callStudent(leaders[team],'guess',{round:key,word,requestId:randomUUID()})
+assert.equal((await guess('2','BCC')).points,-1)
+assert.equal((await guess('3','Dislocation')).points,10)
+await admin('close')
+assert.equal((await publicState()).scores['2'].points,0)
+await stage(3)
+const selected = {}
+const allWords = new Set()
+for (const team of groups) {
+  const owned = await room(team,leaders[team].idToken)
+  assert.equal(owned.candidates.length,5)
+  for (const word of owned.candidates) allWords.add(word.id)
+  const choice = owned.candidates[0]
+  selected[team] = choice.ko
+  await callStudent(leaders[team],'vote',{word:choice.id})
+  await callStudent(leaders[team],'choose',{word:choice.id})
+}
+assert.equal(allWords.size,50)
+const settingsDoc = await read(`${publicPath}/private/control`,adminToken)
+let rules = {...doc(settingsDoc).rules, maxHints: 1}
+await admin('settings',{rules})
+await stage(4)
+for (let number=1;number<=10;number++) {
+  round = (await publicState()).round
+  assert.equal(round.number,number)
+  assert(!('answer' in round))
+  assert(!JSON.stringify(round).includes(selected[String(number)]))
+  if (number === 1) {
+    await callStudent(leaders['2'],'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+    await callStudent(leaders['1'],'hint',{round:round.key,word:selected['1']},'FAILED_PRECONDITION')
+    const acceptedHint = await callStudent(leaders['1'],'hint',{round:round.key,word:'커피'})
+    assert(Number.isFinite(acceptedHint.score))
+    await callStudent(leaders['1'],'hint',{round:round.key,word:'우유'},'FAILED_PRECONDITION')
+    const limited = (await publicState()).round
+    assert(limited.hintClosed && !limited.closed)
+    const batch = await Promise.all(groups.slice(1).map(team=>guess(team,selected['1'])))
+    assert.deepEqual(batch.map(result=>result.points).sort((a,b)=>b-a),[10,7,5,2,2,2,2,2,2])
+  } else {
+    if (number === 2) {
+      await admin('pause')
+      await callStudent(leaders['3'],'guess',{round:round.key,word:selected['2'],requestId:randomUUID()},'FAILED_PRECONDITION')
+      await admin('pause')
+    }
+    const other = number === 2 ? '1' : '2'
+    await guess(other,selected[String(number)])
+    if (number === 10) {
+      const remaining = Math.max(0,round.deadline-Date.now()+100)
+      await new Promise(resolve=>setTimeout(resolve,remaining))
+      await admin('tick')
+    } else await admin('close')
+  }
+  assert((await publicState()).round.closed)
+  await read(`${publicPath}/reveals/${round.key}`, null, false)
+  assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,selected[String(number)])
+  if (number === 9) {
+    rules = {...rules,roundSeconds:10}
+    await admin('settings',{rules})
+  }
+  if (number < 10) await admin('next')
+}
+await stage(5)
+const final = await publicState()
+assert.equal(final.completed.length,10)
+const results = await callStudent(leaders['1'],'results')
+assert.equal(results.rounds.length,10)
+const exported = await admin('export')
+assert.equal(exported.rounds.length,11)
+assert.equal(exported.roster.length,67)
+await admin('reset')
+assert.equal((await publicState()).completed.length,0)
+assert.equal((await publicState()).stage,0)
+assert.equal((await room('1',leaders['1'].idToken)).roster.filter(student=>student.uid).length,process.env.MATSCI_SKIP_LOAD ? 1 : 7)
+await admin('delete')
+assert.equal((await response(`${dbUrl}/${publicPath}`)).status,404)
+console.log('Firestore read boundaries, practice/tutorial equivalence, ten rounds, concurrent scoring, export, reset, and delete passed')

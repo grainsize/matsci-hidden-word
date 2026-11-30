@@ -1,0 +1,68 @@
+# MATSCI: HIDDEN WORD
+
+재료과학 한국어·영어 전공 용어를 활용하는 실시간 수업 게임입니다. 학생 화면, 교수자 콘솔, 프로젝터를 제공합니다.
+
+## 무료 로컬 실행
+
+Node.js 22.12 이상, npm, Java 21 이상이 필요합니다. 실제 수업 명단은 에뮬레이터에 등록할 수 없습니다.
+
+```bash
+npm ci
+npm --prefix functions ci --ignore-scripts
+bash scripts/fetch-model.sh
+npm run emulators
+```
+
+다른 터미널에서 `npm run dev`를 실행한 뒤 출력된 주소 뒤에 `/#/admin`을 붙입니다. **로컬 테스트 교수자로 접속** → **가상 학생 67명으로 테스트 세션 생성**을 선택합니다. 교수자 화면의 테스트 조 링크는 각 조에 별도 로그인 상태를 사용합니다. 각 링크에서 **게임 참가**를 눌러 해당 조의 첫 조원으로 입장하세요.
+
+기본 포트는 Vite 5173, Auth 9099, Firestore 8080, Functions 5001입니다. 모델을 처음 받으면 약 130MB를 다운로드합니다. 모델 캐시 경로는 `EMBEDDING_CACHE_DIR`로 지정할 수 있습니다.
+
+```bash
+npm test
+npm run test:model
+npm run build
+node scripts/integration.mjs
+```
+
+통합 테스트는 실행 중인 로컬 에뮬레이터를 사용하며 테스트용 가상 명단과 세션을 생성합니다. 테스트를 서버 로직 위주로 빠르게 반복하려면 `MATSCI_SKIP_LOAD=1 node scripts/integration.mjs`를 사용합니다.
+
+## 실제 수업 배포
+
+1. [Firebase Console](https://console.firebase.google.com/) → **프로젝트 추가**에서 게임 전용 프로젝트를 만듭니다. Analytics는 선택 사항입니다. 프로젝트 ID를 기록합니다. 구독 전환은 소유자의 비용 승인 후에 진행합니다.
+2. **프로젝트 개요 → 앱 추가 → 웹(`</>`)**에서 웹 앱을 등록하고 SDK 구성값 `projectId`, `apiKey`, `authDomain`, `appId`를 기록합니다.
+3. **빌드 → Authentication → 시작하기 → 로그인 방법**에서 **익명** 및 **이메일/비밀번호**를 활성화합니다. **Authentication → 설정 → 승인된 도메인**에 GitHub Pages 호스트를 추가합니다. 예를 들어 `grainsize.github.io`를 추가합니다.
+4. **Authentication → 사용자 → 사용자 추가**에서 교수자 계정을 생성하고 UID를 기록합니다. 터미널에서 `gcloud auth application-default login`으로 새 Firebase 프로젝트에 권한이 있는 계정에 로그인합니다. `node scripts/grant-admin.cjs PROJECT_ID USER_UID`를 실행하고 교수자는 브라우저에서 다시 로그인합니다.
+5. **빌드 → Firestore Database → 데이터베이스 만들기**에서 Standard 기본 데이터베이스를 **프로덕션 모드**로 만듭니다. Functions 리전은 서울(`asia-northeast3`)이며 같은 리전을 선택하면 네트워크 거리를 줄일 수 있습니다.
+6. Firebase Cloud Functions와 Cloud Scheduler는 **Blaze**가 필요합니다. 승인이 있으면 신규 프로젝트의 **사용량 및 결제**에서 Blaze를 설정하고 Google Cloud **결제 → 예산 및 알림**에서 예산 알림을 등록합니다. 예산 알림은 지출을 자동으로 제한하지 않습니다. 아래 명령에서 신규 프로젝트 ID를 반드시 명시합니다.
+
+   ```bash
+   npx firebase-tools login
+   npx firebase-tools deploy --project PROJECT_ID --only firestore:rules,functions
+   ```
+
+7. [GitHub 새 저장소 만들기](https://github.com/new)에서 `matsci-hidden-word` 공개 저장소를 만든 뒤 소스를 `main`에 푸시합니다. 저장소에서 **Settings → Secrets and variables → Actions → Variables → New repository variable**을 열고 `.env.example`의 네 개 `VITE_FIREBASE_*` 변수를 추가합니다. Firebase 웹 앱 구성값은 공개 클라이언트용입니다. 교수자 비밀번호와 관리자 자격증명은 저장소에 추가하지 않습니다.
+8. **Settings → Pages → Build and deployment → Source → GitHub Actions**를 선택합니다. **Actions → Deploy MATSCI to GitHub Pages → Run workflow**를 실행합니다.
+9. Pages 배포가 성공하면 학생용 기본 주소는 `https://ACCOUNT.github.io/matsci-hidden-word/`, 교수자 주소에는 `#/admin`, 프로젝터 주소에는 `#/display`를 사용합니다. 교수자가 세션을 만든 뒤 **학생 접속** 카드의 세션별 URL과 QR 코드를 공유합니다.
+
+### 교수자 운영 순서
+
+1. **교수자 로그인 → 수업 세션 생성**에서 첨부받은 `materials_teams.json`을 선택합니다. 형식은 `{"groups":[[{"name":"학생 이름"}], …]}`입니다. 10개 조를 모두 등록하세요. 이 파일은 교수자의 브라우저에서 인증된 Functions를 통해 Firestore로 입력됩니다. 최초 생성 화면에서 개인 코드 CSV를 다운로드해 학생에게 각자의 코드만 전달합니다. 코드를 잃으면 대기실에서 같은 명단을 다시 등록해 새 코드를 발급할 수 있습니다.
+2. 학생은 QR 접속 후 이름과 개인 코드로 입장합니다. 각 조 첫 접속자는 조장이 됩니다. 이어서 **접속 현황**에서 조장을 교체하거나 학생 접속을 초기화할 수 있습니다.
+3. 자유 연습을 시작하고 원하는 두 용어를 비교하게 합니다. 모의 게임 정답을 입력하고 **모의 게임 시작**을 누릅니다. 모의 힌트는 교수자가 제출합니다. 모의 점수는 본게임과 분리됩니다.
+4. **출제 단어 선택 시작**을 누릅니다. 조원은 후보에 투표하고 조장은 확정합니다. 제한 시간 내 확정이 어려우면 **선택 시간 1분 연장**을 사용할 수 있습니다. 열 조가 확정하면 본게임을 시작합니다.
+5. 라운드 도중 힌트 종료 조건이 충족되어도 추리 조는 남은 시간 동안 제출할 수 있습니다. 라운드가 종료되면 **다음 라운드**로 진행합니다. 10라운드가 끝나면 **최종 결과 시작**을 누릅니다.
+6. 학습 복습용 결과는 학생 화면에서 확인할 수 있습니다. 교수자는 JSON 또는 CSV를 저장할 수 있습니다. JSON 결과에는 접속 명단이 있으므로 공개 공유에 주의하세요. **게임 초기화**는 참가자를 유지한 채 라운드와 점수를 지우며 **세션 삭제**는 명단과 결과를 지웁니다.
+
+## 용어와 점수
+
+- 용어집에는 322개 개념이 들어 있습니다. 대기실의 **학생 명단 · 용어집**에서 현재 JSON을 받은 뒤 수정해 다시 올립니다. CSV 열은 `id,ko,en,aliases,field,definition,related,difficulty,eligible`입니다. 배열 항목은 `|`로 구분합니다. 분야 필터를 쉼표로 입력할 때는 현재 용어집의 분야 표기를 사용합니다.
+- 등록된 한국어·영어·약어가 동일한 개념 ID로 매핑되면 100.0%입니다. 나머지는 multilingual-e5-small의 고정된 ONNX 리비전으로 384차원 임베딩을 생성합니다. 등록 용어의 경우 정의와 관련 개념을 함께 모델에 입력합니다. 미등록 입력도 처리하며 팀·단계가 달라도 같은 엔진을 사용합니다.
+- 코사인 `c`에 대해 `100 × (c − 0.78) / 0.155`를 0.0~99.9 범위에 맞춰 소수점 첫째 자리로 반올림합니다. 캐시 키는 엔진 버전과 모델 입력 문자열을 해시하고 단어쌍의 순서에 영향을 받지 않습니다. Firestore에 임베딩과 계산 결과를 저장합니다. 비슷한 하위 개념끼리도 낮게 나올 수 있으며, 수업 전에 테스트 모드로 95% 기준을 조정할 수 있습니다.
+- 정답과 금지 힌트 판정은 등록된 별칭 및 정규화된 일치 기준입니다. 사전에 없는 동의 표현이 있으면 수업 전에 별칭으로 추가하세요. 별칭을 바꾸더라도 진행 중인 세션의 용어집은 잠겨 있습니다.
+- 최초 정답 팀부터 10·7·5·2점을 받고, 오답 1회당 1점을 잃습니다. 동시 정답의 순서는 서버 트랜잭션의 반영 순서입니다. 출제 조는 기본적으로 힌트 1개 이상을 내고 아무도 정답을 맞히지 못하면 10점을 얻습니다. 같은 총점은 공동 우승으로 표시하고 표 안의 순서는 정답 수, 오답 수, 조 번호 순으로 정렬합니다.
+
+## 비용과 유지보수
+
+GitHub Pages는 공개 저장소에서 GitHub Free로 운영할 수 있습니다. 모델은 서버에서 자체 실행하므로 임베딩 API 호출료가 없습니다. Blaze를 켜면 Functions CPU·메모리·호출, Firestore 읽기·쓰기·저장, 스케줄러·빌드·아티팩트 및 네트워크에 사용량 기반 요금이 생길 수 있습니다. 67명 한 수업 기준으로 전체 상태 갱신이 400회면 이를 듣는 참가자 67명의 공개 문서 읽기만 약 26,800회입니다. 별도 조별 구독, 활동 확인, 캐시 요청과 재연결은 추가되므로 실제 청구액은 배포 후 콘솔에서 측정해야 합니다. 쿼터와 요금은 [Firebase 가격표](https://firebase.google.com/pricing)에서 확인하세요.
+
+Functions 로그에서 장애 비율과 모델 최초 로드 시간을 확인합니다. 다른 수업에는 새 세션을 만들고 해당 수업의 명단·출제 범위를 등록합니다. 공개 Pages 결과와 브라우저의 Firebase 도메인 설정을 먼저 검증한 뒤, 교수자·학생·프로젝터 화면을 별도 기기에서 열어 수업 전에 합동 테스트를 진행하세요.
