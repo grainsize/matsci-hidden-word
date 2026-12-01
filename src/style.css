@@ -160,3 +160,12 @@ button.primary:not(:disabled):hover,.button.primary:hover {background:#f5d59e}
 .stage-strip {display:flex; flex-wrap:wrap; gap:.42rem; list-style:none; padding:0}
 .stage-strip li {padding:.32rem .52rem; color:var(--muted); border:1px solid var(--border); font-size:.875rem}
 .stage-strip [aria-current="step"] {background:#e4bf82; color:#2a171b; font-weight:750; border-color:#e4bf82}
+.phase-label {color:#f0d3a6; padding:.5rem .65rem; background:#39272e; font-weight:700}
+.phase-panel {display:grid; gap:.65rem; padding:.8rem; background:#35212a; border:1px solid #7f5652; color:#f5e3d0}
+.phase-panel[data-phase="guess"] {background:#25291e; border-color:#79855e; color:#dfebcd}
+.phase-panel p {color:var(--muted)}
+.phase-steps {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; list-style:none; padding:0}
+.phase-steps li {text-align:center; padding:.25rem; border:1px solid #7f5652; color:var(--muted)}
+.phase-steps [aria-current="step"] {background:#e4bf82; color:#211519; font-weight:750}
+.phase-panel[data-phase="guess"] .phase-steps li {border-color:#79855e}
+.phase-panel[data-phase="guess"] .phase-steps [aria-current="step"] {background:#c0d39c; color:#1d2617}

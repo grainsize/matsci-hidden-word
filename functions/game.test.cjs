@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard} = require('./game.cjs');
+const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {seed, vocabulary, concept, candidates} = require('./vocabulary.cjs');
 const {calculate} = require('./engine.cjs');
 
@@ -75,4 +75,44 @@ test('85% and the tenth hint close hints while leaving guesses open', () => {
   addHint(another,defaults,'hint 10',20);
   assert(another.hintClosed);
   assert(!another.closed);
+});
+
+
+test('classroom points stay private during guesses and double only in round two', () => {
+  const state = fresh(0, true);
+  state.stage = 4;
+  state.round = startRound(2, 'key', defaults, 0, '6', true);
+  const live = {guesses: []};
+  addHint(state.round, defaults, '금속', 85);
+  startGuessing(state, defaults, 0);
+  recordAttemptGuess(state, live, '1', '가짜정답', false, 2);
+  assert.equal(resolveAttempt(state, live, defaults, 3), false);
+  assert.equal(state.scores['6'].points, 2);
+  assert.equal(state.round.attempt, 2);
+  addHint(state.round, defaults, '하중', 85);
+  startGuessing(state, defaults, 4);
+  recordAttemptGuess(state, live, '1', '응력', true, 5);
+  recordAttemptGuess(state, live, '3', '응력', true, 5);
+  assert.deepEqual(state.round.solved, []);
+  assert.equal(resolveAttempt(state, live, defaults, 6), true);
+  closeRound(state, live, defaults);
+  assert.equal(state.round.gains['6'], 2);
+  assert.equal(state.round.gains['1'], 2);
+  assert.equal(state.round.gains['3'], 2);
+});
+
+test('a host collects one, two and three points for three misses with valid hints', () => {
+  const state = fresh(0, true);
+  state.stage = 4;
+  state.round = startRound(3, 'key', defaults, 0, '9', true);
+  const live = {guesses: []};
+  for (let i=1;i<=3;i++) {
+    addHint(state.round, defaults, '힌트' + i, 85);
+    startGuessing(state, defaults, i);
+    recordAttemptGuess(state, live, '1', '오답', false, i);
+    assert.equal(resolveAttempt(state, live, defaults, i), i === 3);
+  }
+  closeRound(state, live, defaults);
+  assert.equal(state.round.gains['9'], 6);
+  assert.equal(state.round.gains['1'], 0);
 });

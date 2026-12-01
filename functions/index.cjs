@@ -4,7 +4,7 @@ const {cert, initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {randomUUID, randomBytes, createHash, timingSafeEqual} = require('node:crypto');
-const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound} = require('./game.cjs');
+const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
 
@@ -47,9 +47,10 @@ const teamView = (settings, roster, team, previous = {}) => ({
 const setupRound = (state, settings, number, answer, now) => {
   const key = randomUUID();
   const host = number ? settings.hostTeams?.[number - 1] || String(number) : "0";
-  state.round = startRound(number, key, settings.rules, now, host);
+  state.round = startRound(number, key, settings.rules, now, host, number > 0 && state.scoring === 'classroom');
   state.deadline = state.round.deadline;
   state.autoCloseAt = state.deadline;
+  if (state.round.phase) state.practiceLockUntil = state.deadline;
   return {key, number, host, answer, guesses: [], last: {}, trial: scoreboard(), requests: {}};
 };
 
@@ -67,17 +68,30 @@ function references(id) {
   };
 }
 
+function finishRound(tx, r, state, config, live) {
+  closeRound(state, live, config.rules);
+  config.archive.push(state.round.key);
+  tx.set(r.session, state);
+  tx.set(r.control, config);
+  tx.set(r.archive(state.round.key), live);
+  tx.set(r.reveal(state.round.key), {answer: live.answer});
+}
+
 async function expire(id, now = Date.now()) {
   const r = references(id);
   return db.runTransaction(async tx => {
     const [state, config, live] = (await tx.getAll(r.session, r.control, r.live)).map(data);
     if (!state || !config || state.paused || !state.round || state.round.closed || now < state.deadline) return;
-    closeRound(state, live, config.rules);
-    config.archive.push(state.round.key);
-    tx.set(r.session, state);
-    tx.set(r.control, config);
-    tx.set(r.archive(state.round.key), live);
-    tx.set(r.reveal(state.round.key), {answer: live.answer});
+    if (state.round.phase === 'hint') {
+      startGuessing(state, config.rules, now);
+      tx.set(r.session, state);
+    } else if (state.round.phase === 'guess' && !resolveAttempt(state, live, config.rules, now)) {
+      tx.set(r.session, state);
+      tx.set(r.live, live);
+    } else {
+      if (state.round.phase) tx.set(r.live, live);
+      finishRound(tx, r, state, config, live);
+    }
   });
 }
 
@@ -170,8 +184,11 @@ async function command(req) {
     const base = korean(p.base);
     const compare = korean(p.word);
     await limit('personal-practice', uid, 10000, 3);
-    const activeRounds = await db.collection('sessions').where('autoCloseAt', '>', Date.now()).get();
-    if (activeRounds.docs.some(snapshot => snapshot.data().stage === 4))
+    const [activeRounds, locked] = await Promise.all([
+      db.collection('sessions').where('autoCloseAt', '>', Date.now()).get(),
+      db.collection('sessions').where('practiceLockUntil', '>', Date.now()).limit(1).get()
+    ]);
+    if (!locked.empty || activeRounds.docs.some(snapshot => snapshot.data().stage === 4))
       reject('실전 라운드 중에는 개인 연습이 잠시 중지됩니다.');
     return {score: await similarity(db, base, compare)};
   }
@@ -272,10 +289,10 @@ async function command(req) {
       reject('정답과 동일한 용어·동의어·약어는 힌트로 제출할 수 없습니다.');
     if (round.hints.some(entry => concept(entry.word, words).key === hint.key)) reject('이미 사용한 힌트입니다.');
     await limit('similarity-' + action, uid, 2500);
-    computed = {key: round.key, identity: hint.key, score: await similarity(db, answer, hint)};
+    computed = {key: round.key, attempt: round.attempt, identity: hint.key, score: await similarity(db, answer, hint)};
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','ping','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -289,15 +306,7 @@ async function command(req) {
     const isLeader = team && config.leaders[team] === uid;
     const currentRound = state.round;
     const activeRound = currentRound && !currentRound.closed && !state.paused && time < state.deadline;
-    const finish = () => {
-      if (!currentRound || currentRound.closed) return;
-      closeRound(state, live, config.rules);
-      config.archive.push(currentRound.key);
-      tx.set(r.archive(currentRound.key), live);
-      tx.set(r.reveal(currentRound.key), {answer: live.answer});
-      tx.set(r.control, config);
-      tx.set(r.session, state);
-    };
+    const finish = () => finishRound(tx, r, state, config, live);
     const open = (number, answer) => {
       tx.set(r.live, setupRound(state, config, number, answer, time));
       tx.set(r.session, state);
@@ -386,6 +395,7 @@ async function command(req) {
         if (currentRound) {
           currentRound.deadline = state.deadline;
           state.autoCloseAt = state.deadline;
+          if (currentRound.phase) state.practiceLockUntil = state.deadline;
         }
         state.paused = false;
         state.remaining = 0;
@@ -394,13 +404,24 @@ async function command(req) {
         state.remaining = state.deadline - time;
         state.paused = true;
         delete state.autoCloseAt;
+        if (currentRound?.phase) state.practiceLockUntil = time + 6 * 60 * 60000;
       }
+      tx.set(r.session, state);
+      return {ok: true};
+    }
+    if (action === 'startGuessing') {
+      if (!activeRound || currentRound.phase !== 'hint') reject('힌트를 제출하는 단계에서만 진행할 수 있습니다.');
+      startGuessing(state, config.rules, time);
       tx.set(r.session, state);
       return {ok: true};
     }
     if (action === 'close') {
       if (!currentRound || currentRound.closed) reject('진행 중인 라운드가 없습니다.');
       state.paused = false;
+      if (currentRound.phase === 'guess') {
+        resolveAttempt(state, live, config.rules, time, true);
+        tx.set(r.live, live);
+      }
       finish();
       return {ok: true};
     }
@@ -440,6 +461,7 @@ async function command(req) {
             new Set(hosts).size !== roundCount || hosts.some(host => !teams.includes(host)))
           reject('출제 조는 라운드마다 서로 다른 조를 선택하세요.');
         state.totalRounds = roundCount;
+        state.scoring = 'classroom';
         config.hostTeams = hosts;
         tx.set(r.control, config);
         open(1, config.selected[hosts[0]].ko);
@@ -467,10 +489,10 @@ async function command(req) {
     if (action === 'hint') {
       if (state.stage === 2) adminOnly(req);
       else if (!isLeader || team !== currentRound.host) reject('출제 조장만 제출할 수 있습니다.', 'permission-denied');
-      if (computed.key !== currentRound.key || currentRound.hintClosed || currentRound.hints.length >= currentRound.limit
+      if (computed.key !== currentRound.key || computed.attempt !== currentRound.attempt || currentRound.hintClosed || currentRound.hints.length - (currentRound.hintStart ?? 0) >= currentRound.limit
         || currentRound.hints.some(item => concept(item.word, words).key === computed.identity)) reject('힌트를 추가할 수 없습니다.');
-      currentRound.hints.push({word: short(p.word), score: computed.score});
-      currentRound.hintClosed = computed.score >= config.rules.stop || currentRound.hints.length >= currentRound.limit;
+      addHint(currentRound, config.rules, short(p.word), computed.score);
+      if (currentRound.phase === 'hint' && currentRound.hintClosed) startGuessing(state, config.rules, time);
       tx.set(r.session, state);
       return {score: computed.score};
     }
@@ -478,6 +500,7 @@ async function command(req) {
       reject('이 조는 제출할 수 없습니다.', 'permission-denied');
     const input = short(p.word);
     if (action === 'suggest') {
+      if (currentRound.phase && currentRound.host !== team) reject('추리 중에는 조장 기기 한 대만 사용하세요.');
       const room = (await tx.get(r.team(team))).data();
       if (team === currentRound.host && currentRound.hintClosed) reject('힌트 제출이 끝났습니다.');
       const prior = room.proposals?.round === currentRound.key ? room.proposals.entries : [];
@@ -489,6 +512,20 @@ async function command(req) {
     if (!validId(p.requestId)) reject('제출 요청 ID가 필요합니다.');
     const requestId = `${team}:${p.requestId}`;
     if (live.requests[requestId]) return live.requests[requestId];
+    if (currentRound.phase) {
+      if (currentRound.phase !== 'guess' || currentRound.attempt !== p.attempt)
+        reject('현재 추리 차수에서만 답을 제출할 수 있습니다.');
+      if (currentRound.submitted.includes(team)) reject('이번 차수에는 이미 제출했습니다.');
+      const correct = concept(input, words).key === concept(live.answer, words).key;
+      recordAttemptGuess(state, live, team, input, correct, time);
+      const result = {received: true};
+      live.requests[requestId] = result;
+      if (currentRound.submitted.length === teams.length - 1 && resolveAttempt(state, live, config.rules, time))
+        finish();
+      else tx.set(r.session, state);
+      tx.set(r.live, live);
+      return result;
+    }
     if (time - (live.last[team] || 0) < config.rules.cooldown * 1000) reject('제출 대기 시간이 남아 있습니다.');
     if (live.guesses.length >= 1200) reject('라운드 제출 기록이 가득 찼습니다.');
     const correct = concept(input, words).key === concept(live.answer, words).key;
