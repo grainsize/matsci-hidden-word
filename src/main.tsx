@@ -328,10 +328,17 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
   if (!member || !user) return <div className="stack entrance"><EntryHero/><Join id={id} demo={state.demo} pairedRehearsal={state.pairedRehearsal}/><RulesGuide/></div>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || state.stage !== 0 && now >= state.deadline
-  if (state.stage === 5) return <Result id={id} state={state} display={false}/>
+  async function logout() {
+    if (!await action.run('leave')) return
+    try { await signOut(auth) }
+    catch (error) { action.setError(optionalMessage(error)) }
+  }
+  const logoutButton = <button type="button" disabled={action.pending} onClick={() => void logout()}>학생 로그아웃</button>
+  if (state.stage === 5) return <>{logoutButton}<Notice message={action.error}/><Result id={id} state={state} display={false}/></>
   return <div className="columns">
     <div className="stack">
       <Panel title={`${member.name}님 · ${teamLabel(member.team)}`}>
+        <div className="row">{logoutButton}</div>
         {state.stage === 0 && <p>개인 연습이 열릴 때까지 기다려 주세요.</p>}
       </Panel>
       <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>
@@ -580,6 +587,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const [points, setPoints] = useState('0')
   const [file, setFile] = useState<File | null>(null)
   const [newRoster, setNewRoster] = useState<File | null>(null)
+  const [reloginMessage, setReloginMessage] = useState('')
   const [message, setMessage] = useState('')
   async function exportResults(format: string) {
     const result = await action.run<{state: State; rounds: Live[]}>('export')
@@ -636,6 +644,17 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       {state.stage === 3 && new Set(hostTeams).size !== mainRoundCount && <Notice message="출제 조를 서로 다르게 선택하세요."/>}
       {state.stage >= 3 && <details><summary>조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
     </Panel>
+    {state.pairedRehearsal && <Panel title="테스트 계정 다시 로그인">
+      <div className="row">
+        {roster.filter(student => student.team === '1' && student.name === '성효경' ||
+          student.team === '2' && student.name === '최현주').map(student =>
+          <button key={student.id} type="button" disabled={action.pending} onClick={async () => {
+            if (await action.run('resetMember', {student: student.id}))
+              setReloginMessage(`${student.name} 님은 학생 화면에서 다시 로그인할 수 있습니다.`)
+          }}>{student.name} 접속 초기화</button>)}
+      </div>
+      {reloginMessage && <p role="status">{reloginMessage}</p>}
+    </Panel>}
     {state.stage < 3 && <ProjectedRoster roster={roster}/>}
     <SimilarityGuide/>
     {state.stage === 5 ? <Result id={id} state={state} display/> : <Arena state={state} now={now} answer={live?.answer}/>}
@@ -651,7 +670,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       const people = roster.filter(m=>m.team===team)
       return <details key={team}><summary>{teamLabel(team)} · {people.filter(m=>now-(m.seen||0)<70000).length}/{people.length}명</summary>
         <ul className="roster">{people.map(m=><li key={m.id}><span>{m.name} {m.uid && control.leaders[team]===m.uid && <small>조장</small>}</span>
-          {m.uid && <div className="row"><button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button><button disabled={action.pending} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div>}</li>)}</ul></details>
+          <div className="row">{m.uid && <button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button>}<button disabled={action.pending || !m.uid} title={!m.uid ? '아직 접속하지 않은 학생입니다.' : undefined} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div></li>)}</ul></details>
     })}</div></Panel>
   </div><aside className="stack">
     <Shares id={id} open={state.stage < 5 && !state.pairedRehearsal}/>

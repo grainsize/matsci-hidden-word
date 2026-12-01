@@ -368,7 +368,7 @@ async function command(req) {
 
   const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage']);
   if (controls.has(action)) adminOnly(req);
-  if (!controls.has(action) && !['join','ping','vote','choose','suggest','guess','hint'].includes(action))
+  if (!controls.has(action) && !['join','leave','ping','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
   return db.runTransaction(async tx => {
     const [state, config, roster, live, member, dict] = (await tx.getAll(
@@ -417,18 +417,26 @@ async function command(req) {
       tx.set(r.team(student.team), room);
       return {ok: true};
     }
-    if (action === 'leader' || action === 'resetMember') {
-      const student = roster.members.find(entry => entry.id === p.student);
+    if (action === 'leader' || action === 'resetMember' || action === 'leave') {
+      if (action === 'leave' && !member) return {ok: true};
+      const student = roster.members.find(entry => entry.id === (action === 'leave' ? member.id : p.student));
       if (!student) reject('접속한 학생을 선택하세요.');
       const room = (await tx.get(r.team(student.team))).data();
       const profile = room.roster.find(entry => entry.id === student.id);
-      if (!profile?.uid) reject('접속한 학생을 선택하세요.');
+      if (!profile?.uid) {
+        if (action !== 'leader') return {ok: true};
+        reject('접속한 학생을 선택하세요.');
+      }
+      if (action === 'leave' && profile.uid !== uid) reject('본인 접속만 종료할 수 있습니다.', 'permission-denied');
       if (action === 'leader') room.leader = profile.uid;
       else {
         tx.delete(r.member(profile.uid));
         if (room.votes) delete room.votes[profile.uid];
-        if (room.leader === profile.uid)
-          room.leader = room.roster.find(other => other.uid && other.uid !== profile.uid)?.uid || null;
+        if (room.leader === profile.uid) {
+          const reserved = state.pairedRehearsal && rehearsalLeaders[student.team];
+          room.leader = room.roster.find(other =>
+            other.uid && other.uid !== profile.uid && (!reserved || other.name === reserved.name))?.uid || null;
+        }
         profile.uid = null;
         profile.seen = 0;
       }
