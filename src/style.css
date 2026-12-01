@@ -200,6 +200,9 @@ button.primary:not(:disabled):hover,.button.primary:hover {background:#fae6ee}
 .dictionary,.dictionary-rule {background:#211725; border:1px solid var(--border); border-radius:.25rem; padding:.9rem 1rem}
 .dictionary summary {color:#f4ccd9}
 .dictionary summary .tag {margin-left:.4rem}
+.dictionary-index {display:flex; flex-wrap:wrap; gap:.35rem}
+.dictionary-index button {min-width:2.5rem; min-height:2.75rem; padding:.28rem .5rem}
+.dictionary-index button[aria-pressed="true"] {background:#efc3d3; border-color:#efc3d3; color:#251324}
 .dictionary-entries {display:grid; gap:.55rem; padding:0; list-style:none}
 .dictionary-entries li {display:grid; gap:.28rem; padding:.65rem .7rem; background:#19121e; border:1px solid var(--border)}
 .dictionary-entries small {color:var(--muted)}

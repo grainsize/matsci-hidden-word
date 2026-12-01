@@ -5,12 +5,19 @@ import supplement from '../functions/dictionary-supplement.json'
 const compact = (value: string) => value.normalize('NFKC').replace(/\s+/gu, '')
 const searchText = (value: string) => compact(value).toLowerCase()
 const alphabet = new Intl.Collator('ko')
-type Term = { name: string; field: string; definition: string; aliases: string[]; search: string }
+const initials = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ']
+
+function initialOf(name: string) {
+  const syllable = name.charCodeAt(0) - 0xAC00
+  return syllable >= 0 && syllable < 11172 ? initials[Math.floor(syllable / 588)] : '기타'
+}
+type Term = { name: string; initial: string; field: string; definition: string; aliases: string[]; search: string }
 
 function entry(name: string, field: string, definition: string, aliases: string[], english = ''): Term {
   const displayName = compact(name)
   return {
     name: displayName,
+    initial: initialOf(displayName),
     field,
     definition,
     aliases: [...new Set(aliases.map(compact).filter(alias => /^[가-힣]+$/u.test(alias) && alias !== displayName))],
@@ -33,13 +40,15 @@ for (const [name, group, aliases, definition] of supplement as [string, string, 
   terms.push(entry(name, group, definition, aliases))
 }
 terms.sort((a, b) => alphabet.compare(a.name, b.name))
+const index = ['전체', ...initials, ...(terms.some(term => term.initial === '기타') ? ['기타'] : [])]
 
 export function Dictionary({initiallyOpen = false, tutorial = false}: {initiallyOpen?: boolean; tutorial?: boolean}) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
+  const [initial, setInitial] = useState('전체')
   const [visible, setVisible] = useState(16)
   const normalized = searchText(query)
-  const matches = terms.filter(term => (!category || term.field === category) &&
+  const matches = terms.filter(term => (initial === '전체' || term.initial === initial) && (!category || term.field === category) &&
     (!normalized || term.search.includes(normalized)))
   return <details className="dictionary" open={initiallyOpen || undefined}>
     <summary>재료용어사전 <span className="tag">{terms.length.toLocaleString('ko-KR')}개</span></summary>
@@ -53,6 +62,10 @@ export function Dictionary({initiallyOpen = false, tutorial = false}: {initially
         <option value="">전체 분야</option>
         {fields.map(label => <option key={label}>{label}</option>)}
       </select></label>
+    </div>
+    <div className="dictionary-index" role="group" aria-label="초성 인덱스">
+      {index.map(label => <button type="button" key={label} aria-pressed={initial === label}
+        onClick={() => {setInitial(label); setVisible(16)}}>{label}</button>)}
     </div>
     <p className="muted" role="status">{matches.length ? `${matches.length}개 용어` : '검색 결과가 없습니다.'}</p>
     <ul className="dictionary-entries">
