@@ -1,3 +1,5 @@
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
 const {createHash} = require('node:crypto');
 const model = 'Xenova/multilingual-e5-small';
 const revision = '761b726dd34fb83930e26aab4e9ac3899aa1fa78';
@@ -15,6 +17,29 @@ const reviewedScores = new Map([
   ['precipitate:precipitation', 90],
   ['precipitate:precipitated-phase', 94]
 ]);
+
+// Each line lists a parent concept followed by its narrower concepts.
+const parents = new Map();
+for (const line of readFileSync(join(__dirname, 'concept-hierarchy.txt'), 'utf8').trim().split(/\r?\n/u)) {
+  const [parent, ...children] = line.split('|').map(label => label.replace(/\s+/gu, ''));
+  for (const child of children) {
+    if (!parents.has(child)) parents.set(child, []);
+    parents.get(child).push(parent);
+  }
+}
+
+function ancestorScore(child, ancestor) {
+  let level = parents.get(child) || [];
+  const visited = new Set([child]);
+  for (const score of [79, 68, 60]) {
+    if (level.includes(ancestor)) return score;
+    level = level.flatMap(term => {
+      if (visited.has(term)) return [];
+      visited.add(term);
+      return parents.get(term) || [];
+    });
+  }
+}
 
 async function embed(text) {
   if (!pipeline) {
@@ -81,6 +106,8 @@ async function similarity(db, a, b) {
   const reviewedKeys = [a, b].map(term => term.key.startsWith('free:') ? `free:${term.surface}` : term.key);
   const reviewed = reviewedScores.get(reviewedKeys.sort().join(':'));
   if (reviewed !== undefined) return reviewed;
+  const hierarchy = ancestorScore(a.surface, b.surface) ?? ancestorScore(b.surface, a.surface);
+  if (hierarchy !== undefined) return hierarchy;
   if (measuresConcept(a, b) || measuresConcept(b, a)) return 90;
   const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
   const modelScore = await cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {

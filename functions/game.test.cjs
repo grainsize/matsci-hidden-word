@@ -140,6 +140,18 @@ test('a measured quantity is close to its registered base concept', async () => 
   assert.equal(await score('가공경화', '변형경화'), 100);
 });
 
+test('broader concepts get less credit than immediate categories', async () => {
+  const score = (a, b) => similarity(null, concept(a, seed), concept(b, seed));
+  assert.equal(await score('적층결함', '면결함'), 79);
+  assert.equal(await score('결함', 'stacking fault'), 68);
+  assert.equal(await score('적층결함', '결함'), 68);
+  assert.equal(await score('결함', '나선전위'), 60);
+  assert.equal(await score('부식', '공식'), 79);
+  assert.equal(await score('담금질', '열처리'), 79);
+  assert.equal(await score('강도', '항복강도'), 79);
+  assert.equal(await score('적층결함', '스태킹폴트'), 100);
+});
+
 test('all 120 answers have domain context and require evidence for an 85% hint', () => {
   const pool = seed.filter(word => word.eligible);
   assert.equal(pool.length, 120);
