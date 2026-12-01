@@ -9,8 +9,8 @@ RUN apt-get update \
 COPY functions/package.json functions/package-lock.json ./functions/
 RUN npm --prefix functions ci --omit=dev --ignore-scripts
 COPY scripts/fetch-model.sh ./scripts/
-RUN bash scripts/fetch-model.sh
-COPY functions/*.cjs functions/vocabulary.txt ./functions/
+RUN bash scripts/fetch-model.sh && chmod -R a+rX "$EMBEDDING_CACHE_DIR"
+COPY --chown=node:node functions/*.cjs functions/vocabulary.txt ./functions/
 
 USER node
 EXPOSE 7860
