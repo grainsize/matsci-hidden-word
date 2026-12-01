@@ -11,6 +11,7 @@ import './style.css'
 
 const stages = ['대기실', '자유 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
 const mainRoundCount = 3
+const defaultHintThreshold = 75
 const teams = Array.from({length: 10}, (_, i) => String(i + 1))
 const teamLabel = (id: string) => `${id}조`
 const optionalMessage = (error: unknown) => error instanceof Error ? error.message : '요청을 완료하지 못했습니다.'
@@ -90,8 +91,8 @@ function Timer({state, now}: {state: State; now: number}) {
     <strong>{state.round?.closed ? '00:00' : `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`}</strong></div>
 }
 
-function Meter({word, score}: Hint) {
-  return <div className={`meter ${score >= 85 ? 'high' : ''}`}><div><span>{word}</span><strong>{score.toFixed(1)}%</strong></div>
+function Meter({word, score, threshold = defaultHintThreshold}: Hint & {threshold?: number}) {
+  return <div className={`meter ${score >= threshold ? 'high' : ''}`}><div><span>{word}</span><strong>{score.toFixed(1)}%</strong></div>
     <div className="track" role="meter" aria-label={word} aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}>
       <span style={{width: `${score}%`}} /></div></div>
 }
@@ -115,10 +116,10 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
           {r.number === 2 && <span className="tag">승점 두 배</span>}</div>
         <ol className="phase-steps" aria-label="추리 차수">{[1,2,3].map(attempt=>
           <li key={attempt} aria-current={attempt === r.attempt ? 'step' : undefined}>{attempt}차</li>)}</ol>
-        <p>{r.phase === 'hint' ? `유사도 ${r.threshold ?? 85}% 이상에서 추리 시작` : '각 조는 한 번 제출할 수 있습니다.'}</p>
+        <p>{r.phase === 'hint' ? `유사도 ${r.threshold ?? 85}% 이상, 제한 시간 종료 또는 힌트 한도 도달 시 추리 시작` : '각 조는 한 번 제출할 수 있습니다.'}</p>
       </div>}
       <div className="between"><h3>공개 힌트</h3><span className="tag">{r.hints.length - (r.hintStart ?? 0)} / {r.limit}</span></div>
-      {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
+      {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry} threshold={r.threshold ?? 85}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
       {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 조장 기기 한 대로 이번 차수의 답을 제출하세요.</p>}
       {r.solved.length > 0 && <p className="status-callout" role="status">제출한 답 중에 정답이 있습니다. · {r.solved.length}개 조 정답</p>}
       {!!r.gains && !display && <p className="muted">{teams.map(team => `${teamLabel(team)} ${r.gains?.[team] ?? 0}점`).join(' · ')}</p>}
@@ -141,7 +142,7 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 85% 이상에 도달하면 추가 힌트 제출이 종료됩니다.</span></li>
+      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 75% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 제출 한도에 도달하거나 시간이 끝나도 추리를 시작합니다.</span></li>
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
       <li><strong>배점 확인하기</strong><span>맞힌 조마다 1점, 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다. 2라운드에서는 모든 승점이 두 배입니다.</span></li>
     </ol>
@@ -204,7 +205,7 @@ function Rehearsal({id, disabled}: {id: string; disabled: boolean}) {
     }
     setHints(previous => [...previous, {word: clue, score: result.score}])
     setWord('')
-    if (virtualHost || result.score >= 85 || hints.length + 1 - hintStart >= 10) setPhase('guess')
+    if (virtualHost || result.score >= defaultHintThreshold || hints.length + 1 - hintStart >= 10) setPhase('guess')
   }
 
   async function submitGuess() {

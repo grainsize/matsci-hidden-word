@@ -10,7 +10,7 @@ const defaults = {
   host: 10,
   maxHints: 10,
   minHints: 1,
-  stop: 85,
+  stop: 75,
   cooldown: 3,
   fields: [],
   levels: [1, 2, 3],
