@@ -35,4 +35,4 @@ app.post('/mac-admin-login', express.json({limit: '1kb'}), (req, res) => {
 process.env.MATSCI_MAC_DOWNLOADS_ROSTER = join(homedir(), 'Downloads', 'materials_teams.json');
 app.use('/command', express.json({limit: '384kb'}), require('./index.cjs').command);
 app.use(express.static(join(__dirname, '../dist')));
-app.listen(8788, '127.0.0.1', () => console.log(origin + '/#/admin'));
+app.listen(8788, '127.0.0.1', () => console.log(origin + '/#/display'));

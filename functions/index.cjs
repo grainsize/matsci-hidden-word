@@ -480,8 +480,8 @@ async function command(req) {
       return {ok: true};
     }
     if (action === 'stage') {
-      const target = state.stage + 1;
-      if (target > 5 || p.stage !== target) reject('다음 스테이지만 시작할 수 있습니다.');
+      const target = p.stage;
+      if (target > 5 || (target !== state.stage + 1 && !(state.stage < 3 && target === 3))) reject('다음 스테이지만 시작할 수 있습니다.');
       if (currentRound && !currentRound.closed) reject('현재 라운드를 먼저 종료하세요.');
       if (target === 4 && teams.some(key => !config.selected[key])) reject('모든 조가 출제 단어를 확정해야 합니다.');
       if (target === 5 && currentRound?.number !== (state.totalRounds || 10)) reject('모든 라운드를 완료하세요.');

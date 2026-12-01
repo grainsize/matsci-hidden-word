@@ -71,8 +71,8 @@ fi
 tunnel_pid=$!
 pids+=("$tunnel_pid")
 
-printf '\n교수자 화면 %s#/admin\n학생 주소 https://grainsize.github.io/matsci-hidden-word/\n수업이 끝나면 이 터미널에서 Ctrl+C를 누르세요.\n' "$admin_url"
-open "${admin_url}#/admin" || true
+printf '\n프로젝터 화면 %s#/display\n학생 주소 https://grainsize.github.io/matsci-hidden-word/\n수업이 끝나면 이 터미널에서 Ctrl+C를 누르세요.\n' "$admin_url"
+open "${admin_url}#/display" || true
 while kill -0 "$game_pid" 2>/dev/null && kill -0 "$admin_pid" 2>/dev/null && kill -0 "$tunnel_pid" 2>/dev/null; do
   sleep 1
 done

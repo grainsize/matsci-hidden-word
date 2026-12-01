@@ -5,7 +5,6 @@ import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
 import type { Code, Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
-import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
@@ -137,8 +136,21 @@ function Lobby({member, room, user, now}: {member: Member; room: Room; user: Use
   </Panel>
 }
 
+function SimilarityGuide() {
+  return <details className="guide">
+    <summary>유사도 계산 기준</summary>
+    <p>유사도는 숨겨진 정답과 공개 힌트가 얼마나 관련 있는지를 나타내는 게임 점수입니다. 같은 단어쌍은 입력 순서를 바꿔도 같은 점수가 나옵니다.</p>
+    <ol className="guide-steps">
+      <li><strong>같은 개념 · 100%</strong><span>띄어쓰기와 대소문자 차이를 정리하고 용어집의 한글명, 영어명, 약어, 음역을 비교합니다. 예를 들어 적층결함과 stacking fault, 스태킹폴트는 같은 개념입니다. 정답과 같은 개념은 힌트로 제출할 수 없습니다.</span></li>
+      <li><strong>상위 범주와 측정량</strong><span>등록된 상위 범주는 한 단계 위 79%, 두 단계 위 68%, 세 단계 위 60%입니다. 예를 들어 적층결함의 바로 위 범주는 면결함이고, 그 위는 결함입니다. 등록 개념에 율·률·속도·계수·지수를 붙인 측정 용어는 보통 90%입니다. 개별 검토한 용어쌍은 별도의 점수가 적용됩니다.</span></li>
+      <li><strong>뜻과 관계 비교</strong><span>그 밖에는 언어 모델이 용어명과 사전 정의, 등록된 관련어를 읽고 두 표현을 숫자 벡터로 바꿉니다. 벡터의 방향이 가까울수록 모델 점수가 높아집니다. 직접 관련어로 등록된 쌍은 86~95%, 같은 개념군은 58~95% 범위로 보정합니다. 해당 관계가 확인되지 않은 단어쌍의 모델 점수는 최대 84.9%입니다.</span></li>
+      <li><strong>게임 진행</strong><span>기본 기준 {defaultHintThreshold}% 이상이면 추리가 바로 열립니다. 제한 시간이 끝나거나 힌트 제출 한도에 도달해도 추리가 열립니다. 답안은 정답과 같은 개념인지 판정하며, 관련도가 높은 다른 용어는 오답입니다.</span></li>
+    </ol>
+  </details>
+}
+
 function RulesGuide({expanded = false}: {expanded?: boolean}) {
-  return <details className="guide" open={expanded || undefined}>
+  return <><details className="guide" open={expanded || undefined}>
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
@@ -146,164 +158,7 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
       <li><strong>배점 확인하기</strong><span>맞힌 조마다 1점, 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다. 2라운드에서는 모든 승점이 두 배입니다.</span></li>
     </ol>
-  </details>
-}
-
-const rehearsalProblems = [
-  {answer: '적층결함', clues: ['결정면', '부분전위', '적층결함에너지']},
-  {answer: '나선전위', clues: ['선결함', '전위선', '버거스벡터']},
-  {answer: '버거스벡터', clues: ['슬립', '전위', '격자변위']},
-  {answer: '쌍정', clues: ['결정면', '대칭', '쌍정계면']},
-  {answer: '석출상', clues: ['시효', '과포화고용체', '석출']},
-  {answer: '가공경화', clues: ['소성변형', '전위밀도', '전위집적']},
-  {answer: '결정립미세화', clues: ['강도', '항복강도', '홀페치관계']},
-  {answer: '마르텐사이트', clues: ['담금질', '급랭', '무확산변태']}
-]
-const cleanTerm = (word: string) => word.normalize('NFKC').toLowerCase().replace(/\s+/gu, '')
-
-function Rehearsal({id, disabled}: {id: string; disabled: boolean}) {
-  const [round, setRound] = useState(1)
-  const [attempt, setAttempt] = useState(1)
-  const [phase, setPhase] = useState<'ready' | 'hint' | 'guess' | 'done'>('ready')
-  const [problem, setProblem] = useState(rehearsalProblems[0])
-  const [hints, setHints] = useState<Hint[]>([])
-  const [guesses, setGuesses] = useState<string[]>([])
-  const [hintStart, setHintStart] = useState(0)
-  const [scores, setScores] = useState([0, 0])
-  const [word, setWord] = useState('')
-  const [feedback, setFeedback] = useState('')
-  const action = useAction(id)
-  const virtualHost = round === 1
-  const host = round
-  const guesser = virtualHost ? 2 : 1
-  const hasNewHint = hints.length > hintStart
-  const locked = disabled || action.pending
-
-  function start() {
-    if (virtualHost) setProblem(rehearsalProblems[Math.floor(Math.random() * rehearsalProblems.length)])
-    setAttempt(1)
-    setHints([])
-    setGuesses([])
-    setHintStart(0)
-    setWord('')
-    setFeedback('')
-    action.setError('')
-    setPhase('hint')
-  }
-
-  async function publishHint() {
-    const clue = virtualHost ? problem.clues[attempt - 1] : word.trim()
-    if (!clue || hints.some(hint => cleanTerm(hint.word) === cleanTerm(clue))) {
-      action.setError('새로운 힌트를 입력하세요.')
-      return
-    }
-    const result = await action.run<{score: number}>('practice', {base: problem.answer, word: clue})
-    if (!result) return
-    if (result.score === 100) {
-      action.setError('정답과 같은 단어는 힌트로 낼 수 없습니다.')
-      return
-    }
-    setHints(previous => [...previous, {word: clue, score: result.score}])
-    setWord('')
-    if (virtualHost || result.score >= defaultHintThreshold || hints.length + 1 - hintStart >= 10) setPhase('guess')
-  }
-
-  async function submitGuess() {
-    // The virtual guesser uses public clues and excludes earlier guesses.
-    const candidates = rehearsalProblems.filter(item => !guesses.includes(item.answer))
-    const matches = (item: typeof problem) => hints.filter(hint => item.clues.some(clue => cleanTerm(clue) === cleanTerm(hint.word))).length
-    const guess = virtualHost ? word.trim() : candidates.sort((a, b) => matches(b) - matches(a))[0]?.answer
-    if (!guess) return
-    const result = await action.run<{score: number}>('practice', {base: problem.answer, word: guess})
-    if (!result) return
-    const correct = result.score === 100
-    const points = (correct ? 1 : attempt) * (round === 2 ? 2 : 1)
-    const team = correct ? guesser : host
-    setScores(previous => previous.map((score, index) => index + 1 === team ? score + points : score))
-    setGuesses(previous => [...previous, guess])
-    setFeedback(`${guesser}조 제출 ‘${guess}’ · ${correct ? '정답' : '오답'} · ${team}조 +${points}점`)
-    setWord('')
-    if (correct || attempt === 3) setPhase('done')
-    else {
-      setAttempt(attempt + 1)
-      setHintStart(hints.length)
-      setPhase('hint')
-    }
-  }
-
-  return <Panel title="1조·2조 실전 예행연습" className="training-panel">
-    <p>{virtualHost ? '가상 1조가 출제합니다. 직접 2조의 답을 제출하세요.' : '직접 2조의 문제를 출제하세요. 가상 1조가 공개 힌트를 보고 추리합니다.'}</p>
-    <p className="phase-label">{round}라운드 · {attempt}차 · 1조 {scores[0]}점 · 2조 {scores[1]}점</p>
-    {phase === 'ready' && <>
-      {!virtualHost && <label>2조 정답<select value={problem.answer} onChange={event => {
-        const next = rehearsalProblems.find(item => item.answer === event.target.value)
-        if (next) setProblem(next)
-      }}>{rehearsalProblems.map(item => <option key={item.answer}>{item.answer}</option>)}</select></label>}
-      <button className="primary" disabled={locked} onClick={start}>{host}조 문제 출제 시작</button>
-    </>}
-    {!virtualHost && phase !== 'ready' && <p>우리 조 정답 <strong>{problem.answer}</strong></p>}
-    {hints.map(hint => <Meter key={hint.word} {...hint}/>)}
-    {phase === 'hint' && (virtualHost
-      ? <button className="primary" disabled={locked} onClick={() => void publishHint()}>1조 힌트 공개</button>
-      : <form className="row" onSubmit={event => {event.preventDefault(); void publishHint()}}>
-        <label className="grow">공개할 힌트<input value={word} maxLength={80} required onChange={event => setWord(event.target.value)}/></label>
-        <button className="primary" disabled={locked || !word.trim()}>힌트 제출</button>
-        <button type="button" disabled={locked || !hasNewHint} onClick={() => {setWord(''); setPhase('guess')}}>1조 추리 시작</button>
-      </form>)}
-    {phase === 'guess' && (virtualHost
-      ? <form className="row" onSubmit={event => {event.preventDefault(); void submitGuess()}}>
-        <label className="grow">2조 정답 입력<input value={word} maxLength={80} required onChange={event => setWord(event.target.value)}/></label>
-        <button className="primary" disabled={locked || !word.trim()}>답 제출</button>
-      </form>
-      : <button className="primary" disabled={locked} onClick={() => void submitGuess()}>가상 1조 답안 확인</button>)}
-    {action.pending && <p role="status">유사도 확인 중…</p>}
-    <Notice message={action.error}/>
-    {feedback && <p className="status-callout" role="status">{feedback}</p>}
-    {phase === 'done' && <>
-      <p>라운드 종료 · 정답 <strong>{problem.answer}</strong></p>
-      <button className="primary" disabled={locked} onClick={() => {
-        setPhase('ready')
-        setFeedback('')
-        setHints([])
-        setAttempt(1)
-        if (virtualHost) setRound(2)
-        else {setRound(1); setScores([0, 0])}
-      }}>{virtualHost ? '2라운드 · 내가 출제하기' : '예행연습 다시 시작'}</button>
-    </>}
-  </Panel>
-}
-
-function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; disabled: boolean; mock?: boolean}) {
-  const historyKey = `matsci-practice:${id}:${uid}:${mock ? "mock" : "free"}`
-  const [base, setBase] = useState('')
-  const [word, setWord] = useState('')
-  const [history, setHistory] = useState<(Hint & {base: string})[]>(() => {
-    try { return JSON.parse(sessionStorage.getItem(historyKey) || '[]') }
-    catch { return [] }
-  })
-  const action = useAction(id)
-  async function compare(event: FormEvent) {
-    event.preventDefault()
-    const result = await action.run<{score: number}>('practice', {base, word})
-    if (result) {
-      const entries = [{base, word, score: result.score}, ...history].slice(0, 300)
-      setHistory(entries)
-      sessionStorage.setItem(historyKey, JSON.stringify(entries))
-      setWord('')
-    }
-  }
-  return <Panel title={mock ? '나만의 모의 게임' : '개인 연습'} className="training-panel">
-    <p className="muted">{mock ? '정답 단어를 직접 정하고, 여러 단어를 넣어 어떤 힌트가 가장 가까운지 비교하세요. 기록은 내 화면에만 보이므로 본게임 점수에 반영되지 않습니다.' : '두 단어를 입력하면 본게임과 같은 모델로 유사도를 계산합니다.'}</p>
-    <div className="row" aria-label="정답 예시">{practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>
-    <form onSubmit={compare} className="formgrid">
-      <label>내가 정한 정답<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 또는 영어 용어" required maxLength={80}/></label>
-      <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="직접 입력" required maxLength={80}/></label>
-      <button className="primary" disabled={disabled || action.pending || !base.trim() || !word.trim()}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
-    </form>
-    <Notice message={action.error}/>
-    {!!history.length && <><div className="between"><h3>내 비교 기록</h3><button onClick={() => {setHistory([]); sessionStorage.removeItem(historyKey)}}>기록 초기화</button></div>
-      {history.slice().sort((a,b) => b.score-a.score).map((entry,i) => <Meter key={i} word={`${entry.base} / ${entry.word}`} score={entry.score}/>)}</>}
-  </Panel>
+  </details><SimilarityGuide/></>
 }
 
 function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; action: Action; disabled: boolean}) {
@@ -431,20 +286,17 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
   return <div className="columns">
     <div className="stack">
       <Panel title={`${member.name}님 · ${teamLabel(member.team)}`}>
-        {state.stage <= 2 && <p>개인 연습을 하면서 실전을 기다리세요. 첫 출제 조의 힌트가 공개되고 추리 시간이 열리면 정답을 제출할 수 있습니다.</p>}
+        {state.stage <= 2 && <p>출제 단어 선택이 열릴 때까지 기다려 주세요.</p>}
       </Panel>
-      {state.stage === 2 ? <div className="arena-title"><h1>모의 게임</h1><Timer state={{...state, round: null}} now={now}/></div>
-        : <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>}
+      <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>
       <RulesGuide expanded={state.stage === 0}/>
-      {state.stage <= 2 && <Practice key={state.stage === 2 ? 2 : 1} id={id} uid={user.uid} disabled={disabled} mock={state.stage === 2}/>}
-      {state.stage === 2 && <Rehearsal id={id} disabled={disabled}/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
       {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
       {state.stage === 4 && <>
         <DictionaryRule active={!!state.round && !state.round.closed} leader={room.leader === user.uid}/>
         <Dictionary key={room.leader === user.uid ? 'leader' : 'member'} initiallyOpen={room.leader !== user.uid}/>
       </>}
-      {state.stage <= 2 && <Dictionary tutorial/>}
+      {state.stage < 4 && <Dictionary/>}
       <Notice message={action.error}/>
     </div><aside className="stack"><Lobby member={member} room={room} user={user} now={now}/>
       {state.stage === 4 && <><Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>
@@ -455,7 +307,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
 
 const macAdminOrigin = 'http://127.0.0.1:8788'
 const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === macAdminOrigin
-const adminHref = (id: string) => macAdmin || emulated ? href('admin', id) : macAdminOrigin + '/' + href('admin', '')
+const projectorHref = (id: string) => macAdmin || emulated ? href('display', id) : macAdminOrigin + '/' + href('display', id)
 const publicGameUrl = 'https://grainsize.github.io/matsci-hidden-word/'
 
 function AdminAuth({user}: {user: User | null}) {
@@ -484,9 +336,9 @@ function AdminAuth({user}: {user: User | null}) {
     } catch (failure) { setError(optionalMessage(failure)) }
     finally { setBusy(false) }
   }
-  return <Panel title="교수자 로그인">
+  return <Panel title="프로젝터 로그인">
     {macAdmin && <form className="formgrid" onSubmit={e => { e.preventDefault(); void login(false) }}>
-      <label>교수자 비밀번호<input type="password" required inputMode="numeric" pattern="[0-9]{5}" maxLength={5} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
+      <label>프로젝터 암호<input type="password" required inputMode="numeric" pattern="[0-9]{5}" maxLength={5} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
       <button className="primary" disabled={busy}>로그인</button>
     </form>}
     {emulated && <button onClick={() => login(true)} disabled={busy}>로컬 테스트 교수자로 접속</button>}
@@ -496,7 +348,6 @@ function AdminAuth({user}: {user: User | null}) {
 
 function AdminHome({id}: {id: string}) {
   const [roster, setRoster] = useState<File | null>(null)
-  const [demoStudentName, setDemoStudentName] = useState('')
   const [created, setCreated] = useState<{id: string; codes: Code[]}>()
   const [knownClass, setKnownClass] = useState<{id: string; stage: number} | null>()
   const [localRoster, setLocalRoster] = useState(false)
@@ -518,37 +369,29 @@ function AdminHome({id}: {id: string}) {
     return () => {cancelled = true}
   }, [preferred])
 
-  async function create(mode: 'practice' | 'reuse' | 'upload') {
+  async function create(mode: 'reuse' | 'upload') {
     try {
-      const body = mode === 'practice' ? {demo: true, demoStudentName: demoStudentName.trim()}
-        : mode === 'reuse' ? {reuseRoster: true, preferred}
+      const body = mode === 'reuse' ? {reuseRoster: true, preferred}
         : {roster: JSON.parse(await roster!.text())}
       const output = await action.run<{id: string; codes: Code[]}>('create', body)
       if (!output) return
-      if (mode !== 'practice') localStorage.setItem('matsci-last-real', output.id)
+      localStorage.setItem('matsci-last-real', output.id)
       if (output.codes.length) setCreated(output)
-      else location.hash = href('admin', output.id)
+      else location.hash = href('display', output.id)
     } catch (failure) { action.setError(optionalMessage(failure)) }
   }
 
   async function startReal() {
     if (knownClass && knownClass.stage < 5) {
-      if (await action.run('publishEntry', {id: knownClass.id})) location.hash = href('admin', knownClass.id)
+      if (await action.run('publishEntry', {id: knownClass.id})) location.hash = href('display', knownClass.id)
     } else {
       await create('reuse')
     }
   }
 
   return <div className="stack">
-    <Panel title="연습 모드">
-      <div className="formgrid">
-        <label>내 연습 이름 (선택)<input value={demoStudentName} onChange={e=>setDemoStudentName(e.target.value)} maxLength={40} placeholder="학생으로 입장할 이름"/></label>
-        <button className="primary" onClick={()=>void create('practice')} disabled={action.pending || !!created}>연습 모드 시작</button>
-      </div>
-      <p className="muted">가상 학생과 조로 예행연습합니다.</p>
-    </Panel>
-    {!emulated && <Panel title="실전 모드">
-      {(knownClass || localRoster) && <button className="primary" onClick={startReal} disabled={action.pending || !!created}>실전 모드 시작</button>}
+    {!emulated && <Panel title="수업 시작">
+      {(knownClass || localRoster) && <button className="primary" onClick={startReal} disabled={action.pending || !!created}>수업 열기</button>}
       {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
       {lookupError && <Notice message={lookupError}/>}
       {knownClass === null && (localRoster
@@ -562,7 +405,7 @@ function AdminHome({id}: {id: string}) {
         </div>
       </details>}
       {created && <div className="row"><button onClick={() => saveCodes(created.codes)}>학생 개인 코드 CSV 저장</button>
-        <a className="button primary" href={href('admin',created.id)}>실전 대기실 열기</a></div>}
+        <a className="button primary" href={href('display',created.id)}>실전 대기실 열기</a></div>}
     </Panel>}
     <Notice message={action.error}/>
   </div>
@@ -578,7 +421,6 @@ function Shares({id, open}: {id: string; open: boolean}) {
   return <Panel title="학생 접속">
     {qr && <a href={qr} download="matsci-qr.png"><img className="qr" src={qr} alt="학생 접속 QR 코드"/></a>}
     <div className="stack"><a href={student} target="_blank" rel="noreferrer">학생 입장 화면</a>
-      <a href={href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
       {qr && <a href={qr} download="matsci-qr.png">QR 코드 다운로드</a>}
       {open && <button type="button" disabled={entry.pending} onClick={async()=>{
         if (await entry.run('publishEntry')) setPublished(true)
@@ -642,17 +484,24 @@ function SubmissionOverview({round, live}: {round: Round; live: Live}) {
     <p className={round.solved.length ? 'status-callout' : 'muted'} role="status">
       {round.solved.length ? `제출한 답 중에 정답이 있습니다. · ${round.solved.length}개 조 정답` : '아직 정답을 맞힌 조가 없습니다.'}
     </p>
-    <ul className="roster">
-      {teams.map(team => {
-        const entries = live.guesses.filter(entry => entry.team === team)
-        const last = entries.at(-1)
-        return <li key={team}><b>{teamLabel(team)}</b>
-          {team === round.host ? <small>출제</small> : last ? <span className={last.correct ? 'online' : 'muted'}>
-            {last.guess} · {last.correct ? '정답' : '오답'}{last.attempt ? ` · ${last.attempt}차` : ''} · {entries.length}회 제출</span> : <small>미제출</small>}
-        </li>
-      })}
-    </ul>
-    <details><summary>전체 제출 기록 확인</summary>{live.guesses.map((guess,i)=><GuessLine guess={guess} key={i}/>)}</details>
+    <details key={`${round.key}:${round.attempt ?? 1}`}>
+      <summary>단어 보기</summary>
+      <ul className="roster">
+        {teams.map(team => {
+          const entries = live.guesses.filter(entry => entry.team === team &&
+            (entry.attempt ?? 1) === (round.attempt ?? 1))
+          const last = entries.at(-1)
+          return <li key={team}><b>{teamLabel(team)}</b>
+            {team === round.host ? <small>출제</small> : last
+              ? <span>{last.guess}{round.closed ? ` · ${last.correct ? '정답' : '오답'}` : ''}</span>
+              : <small>미제출</small>}
+          </li>
+        })}
+      </ul>
+      <details><summary>전체 제출 기록</summary>
+        {live.guesses.map((guess,i) => <p className="guess-line" key={i}><b>{teamLabel(guess.team)}</b> {guess.guess} · {guess.attempt ?? 1}차</p>)}
+      </details>
+    </details>
   </Panel>
 }
 
@@ -664,9 +513,7 @@ function useTeamRoster(id: string) {
   return roster
 }
 
-function ProjectedRoster({id}: {id: string}) {
-  const roster = useTeamRoster(id)
-  if (!roster) return <p role="status">조편성 정보를 불러오는 중입니다.</p>
+function ProjectedRoster({roster}: {roster: Member[]}) {
   return <section className="stack" aria-label="학생 조편성">
     <h1>조편성 결과</h1>
     <div className="projected-roster">{teams.map(team => <Panel key={team} title={teamLabel(team)}>
@@ -715,13 +562,14 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   }
   if (!control || !roster) return <p role="status">관리 정보를 불러오는 중입니다.</p>
   const round = state.round
+  const nextStage = state.stage < 3 ? 3 : state.stage + 1
   const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === (state.totalRounds ?? 10))
     && (state.stage !== 3 || Object.keys(control.selected).length === 10)
   return <div className="columns"><div className="stack">
     <Panel title="게임 진행">
-      <ol className="stage-strip" aria-label="진행 단계">{stages.map((stage,index)=><li key={stage} aria-current={index===state.stage ? 'step' : undefined}>{stage}</li>)}</ol>
+      <ol className="stage-strip" aria-label="진행 단계">{[0,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 0 && state.stage < 3 ? 'step' : undefined}>{stages[index]}</li>)}</ol>
       <div className="row">
-        {canAdvance && <button className="primary" disabled={action.pending || state.stage === 3 && new Set(hostTeams).size !== mainRoundCount} onClick={()=>action.run('stage',{stage:state.stage+1,...(state.stage === 3 ? {hostTeams} : {})})}>{stages[state.stage+1]} 시작</button>}
+        {canAdvance && <button className="primary" disabled={action.pending || state.stage === 3 && new Set(hostTeams).size !== mainRoundCount} onClick={()=>action.run('stage',{stage:nextStage,...(state.stage === 3 ? {hostTeams} : {})})}>{stages[nextStage]} 시작</button>}
         {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {round?.phase === 'hint' && !round.closed && <button disabled={action.pending || state.paused} onClick={()=>action.run('startGuessing')}>힌트 종료 · 추리 시작</button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
@@ -735,9 +583,10 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       )}</div>}
       {state.stage === 3 && new Set(hostTeams).size !== mainRoundCount && <Notice message="출제 조를 서로 다르게 선택하세요."/>}
       {state.stage >= 3 && <details><summary>조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
-      {round && live && <p>현재 라운드 정답 <strong>{live.answer}</strong></p>}
     </Panel>
-    {state.stage === 5 ? <Result id={id} state={state} display={false}/> : <Arena state={state} now={now} answer={live?.answer}/>}
+    {state.stage < 3 && <ProjectedRoster roster={roster}/>}
+    <SimilarityGuide/>
+    {state.stage === 5 ? <Result id={id} state={state} display/> : <Arena state={state} now={now} answer={live?.answer}/>}
     {state.stage === 4 && round && live && <SubmissionOverview round={round} live={live}/>}
 
     <Panel title="접속 현황"><div className="team-grid">{teams.map(team=>{
@@ -770,7 +619,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       <details><summary>내보내기 · 초기화</summary>
         <div className="row"><button disabled={action.pending} onClick={()=>exportResults('csv')}>CSV 내보내기</button><button disabled={action.pending} onClick={()=>exportResults('json')}>JSON 내보내기</button></div>
         <div className="row"><button disabled={action.pending} onClick={()=>{if(confirm('점수와 라운드를 초기화할까요?')) void action.run('reset')}}>게임 초기화</button>
-        <button className="danger" disabled={action.pending} onClick={async()=>{if(confirm('이 세션의 명단과 결과를 영구 삭제할까요?')){const done=await action.run('delete');if(done)location.hash=href('admin','')}}}>세션 삭제</button></div>
+        <button className="danger" disabled={action.pending} onClick={async()=>{if(confirm('이 세션의 명단과 결과를 영구 삭제할까요?')){const done=await action.run('delete');if(done)location.hash=href('display','')}}}>세션 삭제</button></div>
       </details>
     </Panel>
   </aside></div>
@@ -778,10 +627,10 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
 
 function App() {
   const {mode: routeMode,id: explicitId} = useRoute()
-  const mode = routeMode === 'practice' ? '' : routeMode
+  const mode = routeMode === 'practice' ? '' : routeMode === 'admin' ? 'display' : routeMode
   const [entryId, setEntryId] = useState('')
   const [entryStatus, setEntryStatus] = useState<'loading' | 'waiting' | 'error'>('loading')
-  const needsEntry = (!mode || mode === 'display') && !explicitId
+  const needsEntry = !mode && !explicitId
   const id = explicitId || (needsEntry ? entryId : '')
   useEffect(() => {
     if (!configured || !needsEntry) return
@@ -826,16 +675,13 @@ function App() {
   }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
   let content
   if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
-  else if (mode === 'admin' && !macAdmin && !emulated) content = <Panel title="교수자 로그인">
-    <p>수업용 맥에서 교수자 화면을 열고 비밀번호 5자리를 입력하세요.</p>
-    <a className="button primary" href={adminHref('')}>맥에서 교수자 화면 열기</a>
+  else if (mode === 'display' && !macAdmin && !emulated) content = <Panel title="프로젝터 연결">
+    <p>수업용 맥에서 프로젝터를 열고 암호 5자리를 입력하세요.</p>
+    <a className="button primary" href={projectorHref(explicitId)}>맥에서 프로젝터 열기</a>
   </Panel>
-  else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
-  else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
-  else if (!id && mode === 'admin') content = <AdminHome id={id}/>
-  else if (mode === 'display' && needsEntry && (!id || snapshot && !state)) content = <Panel title="프로젝터">
-    <p role="status">{entryStatus === 'waiting' ? '연결된 수업이 열리면 자동으로 표시합니다.' : '수업 서버에 연결하는 중입니다.'}</p>
-  </Panel>
+  else if (mode === 'display' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
+  else if (mode === 'display' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
+  else if (!id && mode === 'display') content = <AdminHome id={id}/>
   else if (needsEntry && (!id || snapshot && !state)) content = <>
     <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
     <Panel title="학생 로그인" className="entry-panel">
@@ -848,18 +694,16 @@ function App() {
   else if (!id) content = <Notice message="학생 입장 또는 프로젝터 메뉴를 선택하세요."/>
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
-  else if (mode === 'display' && state.stage === 0 && identity?.admin) content = <ProjectedRoster id={id} key={id}/>
-  else if (mode === 'display') content = state.stage === 5 ? <Result state={state} id={id} display/> : <Arena state={state} now={now} display/>
-  else if (mode === 'admin') content = <Admin state={state} id={id} now={now} key={id}/>
+  else if (mode === 'display') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
   else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
   return <div className={mode === 'display' ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
-        {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>모드 선택</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('','')}>학생 입장</a><a href={href('display','')}>프로젝터</a><a href={adminHref(id)}>교수자</a></>}
+        {mode === 'display' && identity?.admin ? <><a href={href('display','')}>수업 열기</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
+          : <><a href={href('','')}>학생 입장</a><a href={projectorHref('')}>프로젝터</a></>}
       </nav></header>
-    <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
+    <main className={!id ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
 }
 
