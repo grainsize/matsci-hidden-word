@@ -115,6 +115,18 @@ test('precipitation and its products score highly without becoming equivalent', 
   assert.notEqual(concept('석출', seed).key, concept('석출상', seed).key);
 });
 
+test('aging has usable clues tied to its conditions and mechanisms', async () => {
+  const score = (a, b) => similarity(null, concept(a, seed), concept(b, seed));
+  for (const clue of ['석출', '과시효', '석출강화', '용체화처리', '인공시효', '자연시효', '시효경화']) {
+    const points = await score('시효', clue);
+    assert(points >= defaults.stop && points < 100, clue);
+    assert.equal(await score(clue, 'Aging'), points);
+  }
+  assert.equal(await score('시효', '오버에이징'), await score('시효', '과시효'));
+  assert.equal(await score('시효', '에이징'), 100);
+  for (const clue of ['경화', '열처리']) assert(await score('시효', clue) < 65, clue);
+});
+
 test('grain refinement is related to strength, especially yield strength', async () => {
   const score = (a, b) => similarity(null, concept(a, seed), concept(b, seed));
   assert.equal(await score('결정립미세화', '강도'), 78);

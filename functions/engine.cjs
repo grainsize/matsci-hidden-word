@@ -13,7 +13,18 @@ const reviewedScores = new Map([
   ['grain-refinement:strength', 78],
   ['grain-refinement:yield-strength', 88],
   ['grain-refinement:hall-petch-relation', 92],
-  ['precipitated-phase:precipitation', 90]
+  ['precipitated-phase:precipitation', 90],
+  // Aging conditions, precipitation during aging, and the resulting hardening.
+  ['age-hardening:aging', 91],
+  ['aging:artificial-aging', 90],
+  ['aging:natural-aging', 88],
+  ['aging:overaging', 89],
+  ['aging:precipitation', 86],
+  ['aging:precipitation-strengthening', 82],
+  ['aging:solution-treatment', 75],
+  ['aging:supersaturated-solid-solution', 77],
+  ['aging:free:경화', 61],
+  ['aging:free:열처리', 63]
 ]);
 
 // Each line lists a parent concept followed by its narrower concepts.
