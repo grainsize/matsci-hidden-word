@@ -170,13 +170,13 @@ test('all 120 answers have domain context and require evidence for an 85% hint',
   assert.equal(domainScore(diffusion, vacancy, 40), domainScore(vacancy, diffusion, 40));
 });
 
-test('75% and the tenth hint close hints while leaving guesses open', () => {
+test('70% and the tenth hint close hints while leaving guesses open', () => {
   const round = startRound(1, 'round', defaults, 0);
-  addHint(round, defaults, 'near', 75);
+  addHint(round, defaults, 'near', 70);
   assert(round.hintClosed);
   assert(!round.closed);
   const another = startRound(1, 'next', defaults, 0);
-  for (let i=0;i<9;i++) addHint(another,defaults,`hint ${i}`,74.9);
+  for (let i=0;i<9;i++) addHint(another,defaults,`hint ${i}`,69.9);
   assert(!another.hintClosed);
   addHint(another,defaults,'hint 10',20);
   assert(another.hintClosed);
