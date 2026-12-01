@@ -126,8 +126,10 @@ function readRoster(input) {
 async function create(req) {
   adminOnly(req);
   const demo = req.data.demo === true;
+  const demoName = demo && req.data.demoStudentName ? short(req.data.demoStudentName, 40) : '테스트 1-1';
   const groupFile = demo ? {groups: teams.map(team =>
-    Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) => `테스트 ${team}-${index + 1}`))} : req.data.roster;
+    Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) =>
+      team === '1' && index === 0 ? demoName : `테스트 ${team}-${index + 1}`))} : req.data.roster;
   if (local && !demo) reject('로컬 테스트 환경에서는 가상 학생만 사용할 수 있습니다.');
   const roster = readRoster(groupFile);
   const id = randomBytes(8).toString('hex');

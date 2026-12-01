@@ -44,7 +44,8 @@ const refreshed = await response(`http://${host}:9099/securetoken.googleapis.com
   {grant_type:'refresh_token',refresh_token:adminAccount.refreshToken})
 const adminToken = (await refreshed.json()).id_token
 assert(adminToken,'refresh admin token')
-const {id} = await call(adminToken,'create',{demo:true})
+const demoStudentName = '연습참가자'
+const {id} = await call(adminToken,'create',{demo:true,demoStudentName})
 const publicPath = `sessions/${id}`
 const admin = (action, input = {}, error) => call(adminToken,action,{id,...input},error)
 const callStudent = (student, action, input = {}, error) => call(student.idToken,action,{id,...input},error)
@@ -54,7 +55,7 @@ const stage = (stage, word) => admin('stage',{stage,word})
 const groups = Array.from({length:10},(_,i)=>String(i+1))
 const leaders = Object.fromEntries(await Promise.all(groups.map(async team => {
   const leader = await user()
-  await callStudent(leader,'join',{name:`테스트 ${team}-1`})
+  await callStudent(leader,'join',{name:team === '1' ? demoStudentName : `테스트 ${team}-1`})
   return [team,leader]
 })))
 const students = process.env.MATSCI_SKIP_LOAD ? [] : await Promise.all(groups.flatMap(team => Array.from(
@@ -78,7 +79,8 @@ assert.equal((await read(`${publicPath}/teams`, adminToken)).documents.length, 1
 await read(`${publicPath}/private/control`, leaders['1'].idToken, false)
 await read(`${publicPath}/private/roster`, null, false)
 await callStudent(leaders['1'],'stage',{stage:1},'PERMISSION_DENIED')
-await callStudent(await user(),'join',{name:'테스트 1-1'},'PERMISSION_DENIED')
+assert((await room('1',leaders['1'].idToken)).roster.some(student=>student.name===demoStudentName && student.uid===leaders['1'].localId))
+await callStudent(await user(),'join',{name:demoStudentName},'PERMISSION_DENIED')
 await stage(1)
 const exact = await callStudent(leaders['1'],'practice',{base:' 전위 ',word:'Dislocation'})
 const related = await callStudent(leaders['2'],'practice',{base:'전위',word:'버거스 벡터'})

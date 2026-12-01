@@ -337,7 +337,7 @@ function GuessLine({guess}: {guess: Guess}) {
 }
 
 function Join({id, demo}: {id: string; demo: boolean}) {
-  const [name, setName] = useState(demo && testTeam ? `테스트 ${testTeam}-1` : '')
+  const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
   const [code, setCode] = useState('')
   const action = useAction(id)
   async function join(e: FormEvent) {
@@ -349,11 +349,11 @@ function Join({id, demo}: {id: string; demo: boolean}) {
     await action.run('join', {name, code})
   }
   return <Panel title="게임 참가"><form className="formgrid" onSubmit={join}>
-    <label>이름<input autoComplete="off" placeholder={demo ? '테스트 1-1' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
+    <label>이름<input autoComplete="off" placeholder={demo ? '등록한 연습 이름 또는 테스트 이름' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
     {!demo && <label>개인 코드<input autoComplete="off" placeholder="교수자가 제공한 코드" maxLength={64} value={code} onChange={e => setCode(e.target.value)}/></label>}
     <button className="primary" disabled={action.pending}>게임 참가</button>
   </form><Notice message={action.error}/>
-  {demo && <p className="muted">테스트용 이름은 조 번호와 조원 번호를 입력합니다. 예를 들어 3조 첫 조원은 ‘테스트 3-1’입니다.</p>}
+  {demo && <p className="muted">교수자가 등록한 연습 이름으로 입장할 수 있습니다. 기본 테스트 이름은 ‘테스트 3-1’처럼 조 번호와 조원 번호를 붙여 입력합니다.</p>}
   </Panel>
 }
 
@@ -444,12 +444,13 @@ function AdminAuth({user}: {user: User | null}) {
 
 function AdminHome({id}: {id: string}) {
   const [roster, setRoster] = useState<File | null>(null)
+  const [demoStudentName, setDemoStudentName] = useState('')
   const [created, setCreated] = useState<{id: string; codes: Code[]}>()
   const action = useAction(id)
   async function create(demo: boolean) {
     try {
       const profile = demo ? undefined : JSON.parse(await roster!.text())
-      const output = await action.run<{id: string; codes: Code[]}>('create', {demo, roster: profile})
+      const output = await action.run<{id: string; codes: Code[]}>('create', demo ? {demo, demoStudentName: demoStudentName.trim()} : {demo, roster: profile})
       if (output) {
         localStorage.setItem('matsci-last-admin',output.id)
         setCreated(output)
@@ -461,6 +462,7 @@ function AdminHome({id}: {id: string}) {
     <div className="formgrid">
       <label>수업 명단 JSON<input type="file" accept=".json" onChange={e => setRoster(e.target.files?.[0] || null)}/></label>
       <button className="primary" onClick={()=>create(false)} disabled={emulated || !roster || action.pending || !!created}>수업 세션 생성</button>
+      <label>내 연습 참가 이름 (선택)<input value={demoStudentName} onChange={e=>setDemoStudentName(e.target.value)} maxLength={40} placeholder="학생으로 입장할 이름"/></label>
       <button onClick={()=>create(true)} disabled={action.pending || !!created}>가상 학생 67명으로 테스트 세션 생성</button>
     </div>
     <Notice message={action.error}/>
