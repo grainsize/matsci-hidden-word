@@ -5,9 +5,11 @@ import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
 import type { Code, Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
+import training from './training-data.json'
 import './style.css'
 
 const stages = ['대기실', '자유 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
+const mainRoundCount = 3
 const teams = Array.from({length: 10}, (_, i) => String(i + 1))
 const teamLabel = (id: string) => `${id}조`
 const optionalMessage = (error: unknown) => error instanceof Error ? error.message : '요청을 완료하지 못했습니다.'
@@ -99,10 +101,10 @@ function Ranked({scores, mine, solved = []}: {scores: Scores; mine?: string; sol
   </li>)}</ol>
 }
 
-function Arena({state, now, mine, answer, display = false}: {state: State; now: number; mine?: string; answer?: string; display?: boolean}) {
+function Arena({state, now, answer, display = false, showRanking = true}: {state: State; now: number; answer?: string; display?: boolean; showRanking?: boolean}) {
   const r = state.round
   return <>
-    <div className="arena-title"><div><p className="kicker">{r?.number ? `ROUND ${String(r.number).padStart(2,'0')} / 10` : `STAGE ${String(state.stage).padStart(2, '0')}`}</p>
+    <div className="arena-title"><div><p className="kicker">{r?.number ? `ROUND ${String(r.number).padStart(2,'0')} / ${state.totalRounds ?? 10}` : `STAGE ${String(state.stage).padStart(2, '0')}`}</p>
       <h1>{stages[state.stage]}</h1>
       {r && <p className="muted">{r.number ? `${teamLabel(r.host)} 출제` : '교수자 출제'}</p>}</div><Timer state={state} now={now}/></div>
     {r && <Panel title={r.closed && !display ? '공개 정답' : '숨겨진 단어'}>
@@ -110,10 +112,11 @@ function Arena({state, now, mine, answer, display = false}: {state: State; now: 
       <div className="between"><h3>공개 힌트</h3><span className="tag">{r.hints.length} / {r.limit}</span></div>
       {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
       {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 남은 시간 동안 추리를 계속할 수 있습니다.</p>}
+      {!r.closed && r.solved.length > 0 && <p className="status-callout" role="status">제출한 답 중에 정답이 있습니다. · {r.solved.length}개 조 정답</p>}
       {!!r.gains && !display && <p className="muted">{teams.map(team => `${teamLabel(team)} ${r.gains?.[team] ?? 0}점`).join(' · ')}</p>}
     </Panel>}
-    {(display || state.stage >= 2 && state.stage !== 3) && <Panel title={state.stage === 2 ? '모의 순위' : '실시간 순위'}>
-      <Ranked scores={state.stage === 2 && r?.trial ? r.trial : state.scores} solved={r?.solved} mine={mine}/>
+    {showRanking && (display || state.stage >= 4 || state.stage === 2 && !!r) && <Panel title={state.stage === 2 ? '모의 순위' : '실시간 순위'}>
+      <Ranked scores={state.stage === 2 && r?.trial ? r.trial : state.scores} solved={r?.solved}/>
     </Panel>}
   </>
 }
@@ -125,8 +128,45 @@ function Lobby({member, room, user, now}: {member: Member; room: Room; user: Use
   </Panel>
 }
 
-function Practice({id, uid, disabled}: {id: string; uid: string; disabled: boolean}) {
-  const historyKey = `matsci-practice:${id}:${uid}`
+function RulesGuide({expanded = false}: {expanded?: boolean}) {
+  return <details className="guide" open={expanded || undefined}>
+    <summary>게임 방법</summary>
+    <ol className="guide-steps">
+      <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
+      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 6개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다.</span></li>
+      <li><strong>추리하기</strong><span>출제 조 외에는 힌트와 유사도를 보고 후보를 제안하세요. 조장이 답을 제출합니다. 힌트가 끝나도 남은 시간 동안 추리할 수 있습니다. 기본 배점은 정답 순서대로 10·7·5·2점, 오답은 1점 감점입니다.</span></li>
+    </ol>
+  </details>
+}
+
+function QuickTraining() {
+  const [target, setTarget] = useState(0)
+  const [guess, setGuess] = useState(1)
+  const [history, setHistory] = useState<Hint[]>([])
+  return <>
+    <div className="entry-hero"><p className="kicker">개인 연습</p><h1>유사도 <span>추리</span></h1>
+      <p>정답을 고르고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>
+    <Panel title="예시 단어로 체험" className="training-panel">
+      <form className="formgrid" onSubmit={event => {
+        event.preventDefault()
+        const word = training.names[guess]
+        setHistory(previous => [...previous.filter(entry => entry.word !== word), {word, score: training.scores[target][guess]}])
+      }}>
+        <label>내가 정한 정답<select value={target} onChange={e => {setTarget(Number(e.target.value)); setHistory([])}}>
+          {training.names.map((name, i) => <option key={name} value={i}>{name}</option>)}</select></label>
+        <label>비교할 단어<select value={guess} onChange={e => setGuess(Number(e.target.value))}>
+          {training.names.map((name, i) => <option key={name} value={i}>{name}</option>)}</select></label>
+        <button className="primary wide">유사도 확인</button>
+      </form>
+      <div className="stack" aria-live="polite">{history.slice().sort((a,b)=>b.score-a.score).map(entry => <Meter key={entry.word} {...entry}/>)}</div>
+      <p className="muted">예시 단어의 점수는 실제 게임 모델로 계산했습니다. 수업 모의 게임에서는 원하는 단어를 직접 입력할 수 있습니다.</p>
+    </Panel>
+    <RulesGuide expanded/>
+  </>
+}
+
+function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; disabled: boolean; mock?: boolean}) {
+  const historyKey = `matsci-practice:${id}:${uid}:${mock ? "mock" : "free"}`
   const [base, setBase] = useState('')
   const [word, setWord] = useState('')
   const [history, setHistory] = useState<(Hint & {base: string})[]>(() => {
@@ -144,11 +184,13 @@ function Practice({id, uid, disabled}: {id: string; uid: string; disabled: boole
       setWord('')
     }
   }
-  return <Panel title="단어 유사도 실험">
+  return <Panel title={mock ? '나만의 모의 게임' : '단어 유사도 실험'} className="training-panel">
+    <p className="muted">{mock ? '정답 단어를 직접 정하고, 여러 단어를 넣어 어떤 힌트가 가장 가까운지 비교하세요. 기록은 내 화면에만 보이므로 본게임 점수에 반영되지 않습니다.' : '두 단어를 입력하면 본게임과 같은 모델로 유사도를 계산합니다.'}</p>
+    {mock && <div className="row" aria-label="정답 예시">{training.names.slice(0, 5).map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>}
     <form onSubmit={compare} className="formgrid">
-      <label>기준 단어<input value={base} onChange={e => setBase(e.target.value)} placeholder="예: 전위" required maxLength={80}/></label>
+      <label>{mock ? '내가 정한 정답' : '기준 단어'}<input value={base} onChange={e => setBase(e.target.value)} placeholder="예: 전위" required maxLength={80}/></label>
       <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="예: 버거스 벡터" required maxLength={80}/></label>
-      <button className="primary" disabled={disabled || action.pending}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
+      <button className="primary" disabled={disabled || action.pending || !base.trim() || !word.trim()}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
     </form>
     <Notice message={action.error}/>
     {!!history.length && <><div className="between"><h3>내 비교 기록</h3><button onClick={() => {setHistory([]); sessionStorage.removeItem(historyKey)}}>기록 초기화</button></div>
@@ -159,6 +201,7 @@ function Practice({id, uid, disabled}: {id: string; uid: string; disabled: boole
 function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; action: Action; disabled: boolean}) {
   const leader = room.leader === uid
   return <Panel title="우리 조 출제 단어">
+    <p className="muted">후보 {room.candidates?.length ?? 6}개 중 하나에 투표하세요. 조장이 최종 확정합니다.</p>
     {room.selected && <p className="online">확정 · {room.selected.ko}</p>}
     <div className="choices">{room.candidates?.map(word => <article key={word.id}>
       <span className="tag">난이도 {word.difficulty}</span><h3>{word.ko}</h3><p className="muted">{word.en}</p>
@@ -184,7 +227,8 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
     setWord('')
     if (typeof result.correct === 'boolean') setFeedback({correct: result.correct, points: result.points || 0})
   }
-  return <Panel title={host ? '힌트 제출' : '정답 추리'}>
+  return <Panel title={host ? '우리 조 출제 차례' : '우리 조 추리 차례'}>
+    {!closed && !admin && <p className="muted">{leader ? (host ? '팀의 제안을 보고 공개할 힌트를 선택하세요.' : '팀의 제안을 보고 최종 답을 제출하세요.') : (host ? '정답에 가까운 힌트 단어를 조장에게 제안하세요.' : '공개 힌트를 보고 떠오른 답을 조장에게 제안하세요.')}</p>}
     {host && room?.selected && <p>우리 조 정답 <strong>{room.selected.ko}</strong> <span className="muted">{room.selected.en}</span></p>}
     {feedback && <p className={feedback.correct ? 'online' : 'notice'}>{feedback.correct ? '정답입니다' : '오답입니다'} · {feedback.points > 0 ? '+' : ''}{feedback.points}점</p>}
     {!closed && <form onSubmit={e => submit(e, leader ? host ? 'hint' : 'guess' : 'suggest')} className="row">
@@ -265,19 +309,23 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
     const timer = setInterval(ping, 35000 + Math.random()*12000)
     return () => clearInterval(timer)
   }, [id, member?.id])
-  if (!member || !user) return <Join id={id} demo={state.demo}/>
+  if (!member || !user) return <><Join id={id} demo={state.demo}/><RulesGuide/><a className="button" href={href("practice", "")}>입장 전에 연습하기</a></>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || now >= state.deadline
   if (state.stage === 5) return <Result id={id} state={state} display={false}/>
   return <div className="columns">
-    <div className="stack"><Arena state={state} now={now} mine={member.team} answer={reveal?.answer}/>
+    <div className="stack">
+      {state.stage === 2 ? <div className="arena-title"><h1>모의 게임</h1><Timer state={{...state, round: null}} now={now}/></div>
+        : <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>}
+      <RulesGuide expanded={state.stage === 0}/>
       {state.stage === 0 && <Panel title="게임 시작 대기"><p>교수자가 자유 연습을 시작하면 화면이 자동으로 전환됩니다.</p></Panel>}
-      {state.stage === 1 && <Practice id={id} uid={user.uid} disabled={disabled}/>}
+      {(state.stage === 1 || state.stage === 2) && <Practice key={state.stage} id={id} uid={user.uid} disabled={disabled} mock={state.stage === 2}/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
-      {state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={state.round.key}/>}
+      {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={state.round.key}/>}
       <Notice message={action.error}/>
     </div><aside className="stack"><Lobby member={member} room={room} user={user} now={now}/>
-      {state.stage === 4 && <Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>}
+      {state.stage === 4 && <><Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>
+      <Panel title="실시간 순위"><Ranked scores={state.scores} mine={member.team} solved={state.round?.solved}/></Panel></>}
     </aside>
   </div>
 }
@@ -381,7 +429,7 @@ function Settings({rules, action}: {rules: Rules; action: Action}) {
   ] as const
   return <details><summary>시간 · 배점 · 출제 범위</summary>
     <form className="formgrid" onSubmit={e=>{e.preventDefault(); void action.run('settings',{rules: {...edit,fields: fields.split(',').map(f=>f.trim()).filter(Boolean)}})}}>
-      {stages.map((stage,i)=>i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * 10}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
+      {stages.map((stage,i)=>i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       {controls.map(([key,label])=><label key={key}>{label}<input type="number" min="0" required value={edit[key]} onChange={e=>setEdit({...edit,[key]:+e.target.value})}/></label>)}
       {edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       <label className="wide">포함할 분야, 쉼표로 구분<input placeholder="비워두면 전체 분야" value={fields} onChange={e=>setFields(e.target.value)}/></label>
@@ -416,15 +464,34 @@ function parseVocabulary(raw: string, file: string) {
   ])))
 }
 
+function SubmissionOverview({round, live}: {round: Round; live: Live}) {
+  return <Panel title="조별 정답 제출">
+    <p className={round.solved.length ? 'status-callout' : 'muted'} role="status">
+      {round.solved.length ? `제출한 답 중에 정답이 있습니다. · ${round.solved.length}개 조 정답` : '아직 정답을 맞힌 조가 없습니다.'}
+    </p>
+    <ul className="roster">
+      {teams.map(team => {
+        const entries = live.guesses.filter(entry => entry.team === team)
+        const last = entries.at(-1)
+        return <li key={team}><b>{teamLabel(team)}</b>
+          {team === round.host ? <small>출제</small> : last ? <span className={last.correct ? 'online' : 'muted'}>
+            {last.guess} · {last.correct ? '정답' : '오답'} · {entries.length}회 제출</span> : <small>미제출</small>}
+        </li>
+      })}
+    </ul>
+    <details><summary>전체 제출 기록 확인</summary>{live.guesses.map((guess,i)=><GuessLine guess={guess} key={i}/>)}</details>
+  </Panel>
+}
+
 function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const control = useDoc<Control>(`sessions/${id}/private/control`)?.value
   const [roster, setRoster] = useState<Member[]>()
   useEffect(() => onSnapshot(collection(db, `sessions/${id}/teams`), snapshot => {
     setRoster(snapshot.docs.flatMap(entry => (entry.data() as Room).roster.map(member => ({...member, team: entry.id}))))
   }), [id])
+  const [hostTeams, setHostTeams] = useState(teams.slice(0, mainRoundCount))
   const live = useDoc<Live>(`sessions/${id}/private/live`)?.value
   const action = useAction(id)
-  const [word, setWord] = useState('전위')
   const [group, setGroup] = useState('1')
   const [points, setPoints] = useState('0')
   const [file, setFile] = useState<File | null>(null)
@@ -438,8 +505,8 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
     const rows: unknown[][] = [['구분','라운드','조','항목','정답 여부','점수 또는 유사도']]
     for (const team of teams) rows.push(['최종','',''+team,'합계','',result.state.scores[team].points])
     for (const round of result.state.completed) {
-      rows.push(['정답',round.number,round.number,result.rounds.find(entry=>entry.number===round.number)?.answer || '','',''])
-      for (const hint of round.hints) rows.push(['힌트',round.number,round.number,hint.word,'',hint.score])
+      rows.push(['정답',round.number,round.host ?? round.number,result.rounds.find(entry=>entry.number===round.number)?.answer || '','',''])
+      for (const hint of round.hints) rows.push(['힌트',round.number,round.host ?? round.number,hint.word,'',hint.score])
       for (const team of teams) rows.push(['라운드 점수',round.number,team,'','',round.gains[team]])
     }
     result.rounds.forEach(round=>round.guesses.forEach(g=>rows.push(['정답 제출',round.number,g.team,g.guess,g.correct?'정답':'오답',g.points])))
@@ -459,24 +526,30 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   }
   if (!control || !roster) return <p role="status">관리 정보를 불러오는 중입니다.</p>
   const round = state.round
-  const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === 10)
+  const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === (state.totalRounds ?? 10))
     && (state.stage !== 3 || Object.keys(control.selected).length === 10)
   return <div className="columns"><div className="stack">
     <Panel title="게임 진행">
+      <ol className="stage-strip" aria-label="진행 단계">{stages.map((stage,index)=><li key={stage} aria-current={index===state.stage ? 'step' : undefined}>{stage}</li>)}</ol>
       <div className="row">
-        {state.stage === 1 && <label className="grow">모의 게임 정답<input value={word} onChange={e=>setWord(e.target.value)} maxLength={80}/></label>}
-        {canAdvance && <button className="primary" disabled={action.pending} onClick={()=>action.run('stage',{stage:state.stage+1,word})}>{stages[state.stage+1]} 시작</button>}
+        {canAdvance && <button className="primary" disabled={action.pending || state.stage === 3 && new Set(hostTeams).size !== mainRoundCount} onClick={()=>action.run('stage',{stage:state.stage+1,...(state.stage === 3 ? {hostTeams} : {})})}>{stages[state.stage+1]} 시작</button>}
         {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
-        {state.stage===4 && round?.closed && round.number<10 && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 라운드</button>}
+        {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 라운드</button>}
       </div>
       <Notice message={action.error}/>
       {state.stage === 3 && <div className="row"><p>{Object.keys(control.selected).length} / 10조 확정</p><button disabled={action.pending || state.paused} onClick={()=>action.run('extendSelection')}>선택 시간 1분 연장</button></div>}
-      {state.stage >= 3 && <details><summary>비공개 출제 단어</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
-      {round && live && <details><summary>비공개 제출 기록 · {live.answer}</summary>{live.guesses.map((guess,i)=><GuessLine guess={guess} key={i}/>)}</details>}
+      {state.stage === 3 && <div className="host-picks">{hostTeams.map((team,index)=>
+        <label key={index}>라운드 {index+1} 출제 조<select value={team} onChange={event=>setHostTeams(previous=>previous.map((value,i)=>i===index?event.target.value:value))}>
+          {teams.map(option=><option key={option} value={option}>{teamLabel(option)}</option>)}</select></label>
+      )}</div>}
+      {state.stage === 3 && new Set(hostTeams).size !== mainRoundCount && <Notice message="출제 조를 서로 다르게 선택하세요."/>}
+      {state.stage >= 3 && <details><summary>조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
+      {round && live && <p>현재 라운드 정답 <strong>{live.answer}</strong></p>}
     </Panel>
     {state.stage === 5 ? <Result id={id} state={state} display={false}/> : <Arena state={state} now={now} answer={live?.answer}/>}
-    {state.stage===2 && round && <WordForm round={round} action={action} admin disabled={state.paused || now>=state.deadline} key={round.key}/>}
+    {state.stage === 4 && round && live && <SubmissionOverview round={round} live={live}/>}
+
     <Panel title="접속 현황"><div className="team-grid">{teams.map(team=>{
       const people = roster.filter(m=>m.team===team)
       return <details key={team}><summary>{teamLabel(team)} · {people.filter(m=>now-(m.seen||0)<70000).length}/{people.length}명</summary>
@@ -544,17 +617,19 @@ function App() {
     void invoke('tick',{id}).catch(()=>undefined)
   }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
   let content
-  if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
+  if (mode === 'practice') content = <QuickTraining/>
+  else if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
   else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
   else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'admin') content = <AdminHome id={id}/>
   else if (!id) content = <><div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
-    <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'}>
+    <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'} className="entry-panel">
       <form className="formgrid" onSubmit={e=>{e.preventDefault();location.hash=href(mode,session.trim())}}>
         <label>세션 코드<input required pattern="[a-zA-Z0-9_\-]{1,64}" value={session} onChange={e=>setSession(e.target.value)} placeholder="교수자가 제공한 코드"/></label>
         <button className="primary">세션 열기</button>
       </form><p className="muted">교수자가 제공한 QR 코드로 바로 접속할 수 있습니다.</p>
-    </Panel></>
+      {mode !== 'display' && <a className="button" href={href('practice', '')}>개인 연습 시작</a>}
+    </Panel>{mode !== 'display' && <RulesGuide expanded/>}</>
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
   else if (mode === 'display') content = state.stage === 5 ? <Result state={state} id={id} display/> : <Arena state={state} now={now} display/>
@@ -565,7 +640,7 @@ function App() {
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
         {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
+          : <><a href={href('practice','')}>개인 연습</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
       </nav></header>
     <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
   </div>

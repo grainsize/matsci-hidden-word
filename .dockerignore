@@ -6,5 +6,6 @@
 !functions/*.cjs
 functions/*.test.cjs
 !functions/vocabulary.txt
+!functions/answer-pool.txt
 !scripts/
 !scripts/fetch-model.sh

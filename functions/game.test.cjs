@@ -11,11 +11,11 @@ test('registered Korean, English and acronym aliases resolve to one concept', ()
   assert.equal(concept('Quantum dot', seed).key, concept(' QUANTUM  DOT ', seed).key);
 });
 
-test('candidate allocation gives all teams five unique items at comparable difficulty', () => {
-  assert.equal(vocabulary(seed).length, 322);
+test('candidate allocation gives all teams six unique items at comparable difficulty', () => {
+  assert.equal(vocabulary(seed).filter(word => word.eligible).length, 180);
   const output = candidates(seed, [], [1, 2, 3], 'dislocation');
-  assert(output.every(team => team.length === 5));
-  assert.equal(new Set(output.flat().map(word => word.id)).size, 50);
+  assert(output.every(team => team.length === 6));
+  assert.equal(new Set(output.flat().map(word => word.id)).size, 60);
   assert(!output.flat().some(word => word.id === 'dislocation'));
   for (const level of [1, 2, 3]) {
     const counts = output.map(items => items.filter(item => item.difficulty === level).length);

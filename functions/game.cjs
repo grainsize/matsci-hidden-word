@@ -1,6 +1,8 @@
 const teams = Array.from({length: 10}, (_, i) => String(i + 1));
+const roundCount = 3;
+const defaultHosts = teams.slice(0, roundCount);
 const defaults = {
-  stageSeconds: [180, 300, 180, 120, 1800, 120],
+  stageSeconds: [180, 300, 180, 120, 540, 120],
   roundSeconds: 180,
   awards: [10, 7, 5, 2],
   wrong: 1,
@@ -17,12 +19,12 @@ const blankScore = () => ({points: 0, correct: 0, wrong: 0});
 const scoreboard = () => Object.fromEntries(teams.map(team => [team, blankScore()]));
 const fresh = (deadline, demo) => ({
   stage: 0, deadline, paused: false, remaining: 0, round: null,
-  scores: scoreboard(), completed: [], demo
+  scores: scoreboard(), completed: [], totalRounds: roundCount, demo
 });
 
-function startRound(number, key, rules, now) {
+function startRound(number, key, rules, now, host = String(number)) {
   return {
-    number, host: String(number), key, deadline: now + 1000 * (number ? rules.roundSeconds : rules.stageSeconds[2]),
+    number, host, key, deadline: now + 1000 * (number ? rules.roundSeconds : rules.stageSeconds[2]),
     hints: [], limit: rules.maxHints, solved: [], hintClosed: false, closed: false
   };
 }
@@ -54,8 +56,8 @@ function closeRound(state, privateRound, rules) {
   round.closed = true;
   delete state.autoCloseAt;
   round.gains = gains;
-  if (round.number) state.completed.push({number: round.number, key: round.key, hints: round.hints, gains});
+  if (round.number) state.completed.push({number: round.number, host: round.host, key: round.key, hints: round.hints, gains});
   else round.trial = privateRound.trial;
 }
 
-module.exports = {teams, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound};
+module.exports = {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound};

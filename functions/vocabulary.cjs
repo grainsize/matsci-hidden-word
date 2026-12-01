@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const normalize = value => value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, '');
 const labels = word => [word.ko, word.en, ...word.aliases];
+const answerPool = new Set(fs.readFileSync(path.join(__dirname, 'answer-pool.txt'), 'utf8').trim().split(/[|\n]/));
 const seed = fs.readFileSync(path.join(__dirname, 'vocabulary.txt'), 'utf8').trim().split('\n')
   .filter(line => line.trim())
   .reduce((result, line) => {
@@ -14,7 +15,7 @@ const seed = fs.readFileSync(path.join(__dirname, 'vocabulary.txt'), 'utf8').tri
         id: en.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
         ko, en, aliases: aliases.split(',').filter(Boolean), field: result.field,
         definition, related: related.split(',').filter(Boolean), difficulty: Number(difficulty),
-        eligible: Boolean(definition), vectorRef: null
+        eligible: Boolean(definition) && answerPool.has(ko), vectorRef: null
       });
     }
     return result;
@@ -55,24 +56,28 @@ function concept(value, words) {
     : {key: `free:${free}`, text: free};
 }
 
+const candidatesPerTeam = 6;
+const teamCount = 10;
+
 function candidates(words, fields, levels, excluded) {
+  const total = candidatesPerTeam * teamCount;
   const pool = words.filter(w => w.eligible && (!fields.length || fields.includes(w.field))
     && levels.includes(w.difficulty) && w.id !== excluded);
-  if (pool.length < 50) throw new Error('선택한 분야와 난이도에 출제 가능 용어가 50개 이상 필요합니다.');
+  if (pool.length < total) throw new Error(`선택한 분야와 난이도에 출제 가능 용어가 ${total}개 이상 필요합니다.`);
   const {randomInt} = require('node:crypto');
-  const teams = Array.from({length: 10}, () => []);
+  const teams = Array.from({length: teamCount}, () => []);
   const buckets = levels.map(level => pool.filter(word => word.difficulty === level));
   const chosen = levels.map(() => []);
-  for (let count = 0; count < 50;) {
-    for (let i = 0; i < buckets.length && count < 50; i++) {
+  for (let count = 0; count < total;) {
+    for (let i = 0; i < buckets.length && count < total; i++) {
       const bucket = buckets[i];
       if (!bucket.length) continue;
       chosen[i].push(bucket.splice(randomInt(bucket.length), 1)[0]);
       count++;
     }
   }
-  const offset = randomInt(10);
-  chosen.flat().forEach((word, index) => teams[(offset + index) % 10].push({
+  const offset = randomInt(teamCount);
+  chosen.flat().forEach((word, index) => teams[(offset + index) % teamCount].push({
     id: word.id, ko: word.ko, en: word.en, difficulty: word.difficulty
   }));
   return teams;

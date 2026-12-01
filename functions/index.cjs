@@ -4,7 +4,7 @@ const {cert, initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {randomUUID, randomBytes, createHash, timingSafeEqual} = require('node:crypto');
-const {teams, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound} = require('./game.cjs');
+const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
 
@@ -46,10 +46,11 @@ const teamView = (settings, roster, team, previous = {}) => ({
 });
 const setupRound = (state, settings, number, answer, now) => {
   const key = randomUUID();
-  state.round = startRound(number, key, settings.rules, now);
+  const host = number ? settings.hostTeams?.[number - 1] || String(number) : "0";
+  state.round = startRound(number, key, settings.rules, now, host);
   state.deadline = state.round.deadline;
   state.autoCloseAt = state.deadline;
-  return {key, number, answer, guesses: [], last: {}, trial: scoreboard(), requests: {}};
+  return {key, number, host, answer, guesses: [], last: {}, trial: scoreboard(), requests: {}};
 };
 
 function references(id) {
@@ -142,7 +143,7 @@ function settingsFrom(input) {
     || !input.levels.length || input.levels.length > 3) reject('출제 분야와 난이도를 확인하세요.');
   const stageSeconds = array(input.stageSeconds, 6, 10, 7200);
   const roundSeconds = number(input.roundSeconds, 10, 600);
-  stageSeconds[4] = roundSeconds * 10;
+  stageSeconds[4] = roundSeconds * roundCount;
   return {
     stageSeconds, roundSeconds, awards: array(input.awards, 4, 0, 100),
     wrong: number(input.wrong, 0, 100), host: number(input.host, 0, 100),
@@ -236,13 +237,13 @@ async function command(req) {
     if (settings.engine !== version) reject('세션 생성 시점의 유사도 엔진이 필요합니다. 교수자에게 문의하세요.');
     const words = dictionary?.words || seed;
     if (action === 'practice') {
-      if (!member || state.stage !== 1) reject('자유 연습 시간에만 사용할 수 있습니다.', 'permission-denied');
+      if (!member || ![1, 2].includes(state.stage)) reject('자유 연습과 모의 게임에서만 사용할 수 있습니다.', 'permission-denied');
       const base = concept(short(p.base), words);
       const compare = concept(short(p.word), words);
       await limit('similarity-' + action, uid, 2500);
       const score = await similarity(db, base, compare);
       const [latest, access] = (await db.getAll(r.session, r.member(uid))).map(data);
-      if (!access || latest.stage !== 1 || latest.paused || Date.now() >= latest.deadline)
+      if (!access || latest?.stage !== state.stage || latest.paused || Date.now() >= latest.deadline)
         reject('자유 연습이 종료되었습니다.');
       return {score};
     }
@@ -390,9 +391,10 @@ async function command(req) {
       return {ok: true};
     }
     if (action === 'next') {
-      if (state.stage !== 4 || !currentRound?.closed || currentRound.number >= 10) reject('다음 라운드를 시작할 수 없습니다.');
+      if (state.stage !== 4 || !currentRound?.closed || currentRound.number >= (state.totalRounds || 10)) reject('다음 라운드를 시작할 수 없습니다.');
       const number = currentRound.number + 1;
-      open(number, config.selected[String(number)].ko);
+      const host = config.hostTeams?.[number - 1] || String(number);
+      open(number, config.selected[host].ko);
       return {ok: true};
     }
     if (action === 'stage') {
@@ -400,13 +402,13 @@ async function command(req) {
       if (target > 5 || p.stage !== target) reject('다음 스테이지만 시작할 수 있습니다.');
       if (currentRound && !currentRound.closed) reject('현재 라운드를 먼저 종료하세요.');
       if (target === 4 && teams.some(key => !config.selected[key])) reject('모든 조가 출제 단어를 확정해야 합니다.');
-      if (target === 5 && currentRound?.number !== 10) reject('10라운드를 완료하세요.');
+      if (target === 5 && currentRound?.number !== (state.totalRounds || 10)) reject('모든 라운드를 완료하세요.');
       state.stage = target;
       state.paused = false;
       state.remaining = 0;
       state.deadline = time + config.rules.stageSeconds[target] * 1000;
-      if (target === 2) {
-        const answer = short(p.word || '전위');
+      if (target === 2 && p.word) {
+        const answer = short(p.word);
         config.tutorial = concept(answer, words).key;
         tx.set(r.control, config);
         open(0, answer);
@@ -418,7 +420,16 @@ async function command(req) {
         rooms.forEach((room, i) => tx.set(r.team(room.team), {...room, candidates: assigned[i], votes: {}}));
         state.round = null;
         tx.set(r.session, state);
-      } else if (target === 4) open(1, config.selected['1'].ko);
+      } else if (target === 4) {
+        const hosts = p.hostTeams ?? defaultHosts;
+        if (!Array.isArray(hosts) || hosts.length !== roundCount ||
+            new Set(hosts).size !== roundCount || hosts.some(host => !teams.includes(host)))
+          reject('출제 조는 라운드마다 서로 다른 조를 선택하세요.');
+        state.totalRounds = roundCount;
+        config.hostTeams = hosts;
+        tx.set(r.control, config);
+        open(1, config.selected[hosts[0]].ko);
+      }
       else tx.set(r.session, state);
       return {ok: true};
     }

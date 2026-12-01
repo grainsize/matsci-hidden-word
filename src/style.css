@@ -97,3 +97,66 @@ summary {cursor:pointer; font-weight:700}
 @media(max-width:740px) {.columns {grid-template-columns:1fr}.header {min-height:68px}.projector .ranking {grid-template-columns:1fr}}
 @media(max-width:480px) {.formgrid {grid-template-columns:1fr}.header nav {gap:.45rem}.secret {padding:.72rem}.roster li {flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce) {*,*::before,*::after {animation-duration:0s!important}}
+
+:root {
+  font-family: "Pretendard", "Noto Sans KR", system-ui, sans-serif;
+  color: #f6eee1;
+  background: #110f11;
+  --panel: #1c181b;
+  --border: #4a3938;
+  --muted: #c6b6aa;
+  --cyan: #e4bf82;
+  --green: #afd397;
+}
+body {
+  background:
+    radial-gradient(ellipse at 77% 0%, #45242b 0%, transparent 42%),
+    repeating-linear-gradient(115deg, transparent 0 27px, #f2d7a404 27px 28px),
+    #110f11;
+}
+.header {border-color:#6b4c42; margin-bottom:clamp(1.25rem,3vw,2.5rem)}
+.brand {color:#f6eee1; letter-spacing:.13em}
+.mark {border-radius:0; transform:rotate(-8deg); color:#211519; background:#e4bf82}
+.header nav a {color:#e7d5c6; text-decoration:none}
+.header nav a:hover {color:var(--cyan); text-decoration:underline}
+h1 {font-family:"Baskerville", "Georgia", "Noto Serif KR", serif; font-weight:700; letter-spacing:-.04em}
+.entrance {max-width:820px}
+.entry-hero {position:relative; isolation:isolate; overflow:hidden; min-height:220px; align-content:center; padding:2rem clamp(1.15rem,5vw,3rem); border:1px solid #7d5748; background:linear-gradient(110deg,#1b151b 0%,#291821 72%,#442430 100%)}
+.entry-hero::after {
+  content:""; position:absolute; z-index:-1; right:-3%; top:50%; width:290px; height:290px;
+  transform:translateY(-50%) rotate(45deg); border:1px solid #8c6355;
+  background:repeating-linear-gradient(0deg,transparent 0 16px,#a975601f 16px 17px);
+  box-shadow:0 0 0 16px #36232a,0 0 0 17px #68423f,inset 0 0 0 20px #2a1b22;
+}
+.entry-hero h1 {font-size:clamp(2.65rem,8vw,5.6rem); line-height:.94; text-shadow:0 3px 12px #140d14}
+.entry-hero p:not(.kicker) {color:#eddace; max-width:30ch}
+.panel {border-radius:.25rem; background:linear-gradient(150deg,#211a1f,#181518); border-color:var(--border)}
+.panel h2 {color:#f3dfc2}
+.entry-panel,.training-panel {border-top:2px solid #ad805d}
+.guide {background:#1e181a; border:1px solid var(--border); padding:.9rem 1.05rem; border-radius:.25rem}
+.guide summary {color:#f1d4a7}
+.guide-steps {padding-left:1.3rem; display:grid; gap:.7rem}
+.guide-steps li {padding-left:.25rem}
+.guide-steps span {display:block; color:var(--muted)}
+input,select {background:#130f13; border-color:#76544b; border-radius:.2rem}
+button,.button {background:#332229; border-color:#79584d; border-radius:.2rem; color:#f6ead9}
+button.primary,.button.primary {background:#e4bf82; color:#2a171b; border-color:#e4bf82}
+button.primary:not(:disabled):hover,.button.primary:hover {background:#f5d59e}
+.arena-title h1 {color:#f4e3cc}
+.clock {min-width:7rem; padding:.55rem .8rem; background:#2a1921; border:1px solid #7b5444}
+.secret {letter-spacing:.14em; background:#21141d; border-color:#81514d}
+.tag {background:#3b262d; color:#eecda6}
+.ranking .mine {background:#3b272d; border-radius:.2rem}
+.track {background:#372731; height:.42rem}
+.track span {background:linear-gradient(90deg,#a46355,#e4bf82)}
+.high .track span {background:linear-gradient(90deg,#849549,#b8dca1)}
+@media(max-width:520px) {
+  .entry-hero::after {opacity:.42; right:-37%}
+  .entry-hero h1 {font-size:clamp(2.4rem,10vw,3.6rem)}
+}
+.status-callout {border:1px solid #718255; border-left:3px solid #afd397; background:#232a1c; color:#d8ebc7; padding:.65rem .8rem}
+.host-picks {display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:.65rem}
+.training-panel button[aria-pressed="true"] {background:#e4bf82; color:#2a171b}
+.stage-strip {display:flex; flex-wrap:wrap; gap:.42rem; list-style:none; padding:0}
+.stage-strip li {padding:.32rem .52rem; color:var(--muted); border:1px solid var(--border); font-size:.875rem}
+.stage-strip [aria-current="step"] {background:#e4bf82; color:#2a171b; font-weight:750; border-color:#e4bf82}
