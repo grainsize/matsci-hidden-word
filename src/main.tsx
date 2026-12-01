@@ -287,7 +287,9 @@ function EntryHero() {
   </div>
 }
 
-function Join({id, demo}: {id: string; demo: boolean}) {
+function Join({id, demo, pairedRehearsal = false}: {id: string; demo: boolean; pairedRehearsal?: boolean}) {
+  const digits = pairedRehearsal ? 4 : 8
+  const requiresNumber = !demo || pairedRehearsal
   const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
   const [studentNumber, setStudentNumber] = useState('')
   const action = useAction(id)
@@ -301,8 +303,8 @@ function Join({id, demo}: {id: string; demo: boolean}) {
   }
   return <Panel title="학생 로그인" className="entry-panel"><form className="formgrid" onSubmit={join}>
     <label>이름<input autoComplete="off" placeholder={demo ? '등록한 연습 이름 또는 테스트 이름' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
-    {!demo && <label>학번<input inputMode="numeric" pattern="[0-9]{8}" autoComplete="off" placeholder="8자리 학번" required maxLength={8} value={studentNumber} onChange={e=>setStudentNumber(e.target.value)}/></label>}
-    <button className="primary" disabled={action.pending || !name.trim() || !demo && !/^[0-9]{8}$/.test(studentNumber)}>로그인</button>
+    {requiresNumber && <label>{pairedRehearsal ? '테스트 번호' : '학번'}<input inputMode="numeric" pattern={`[0-9]{${digits}}`} autoComplete="off" placeholder={`${digits}자리 ${pairedRehearsal ? '테스트 번호' : '학번'}`} required maxLength={digits} value={studentNumber} onChange={e=>setStudentNumber(e.target.value)}/></label>}
+    <button className="primary" disabled={action.pending || !name.trim() || requiresNumber && studentNumber.length !== digits}>로그인</button>
   </form><Notice message={action.error}/>
   {demo && <p className="muted">교수자가 등록한 연습 이름으로 입장할 수 있습니다. 기본 테스트 이름은 ‘테스트 3-1’처럼 조 번호와 조원 번호를 붙여 입력합니다.</p>}
   </Panel>
@@ -321,7 +323,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
     const timer = setInterval(ping, 35000 + Math.random()*12000)
     return () => clearInterval(timer)
   }, [id, member?.id])
-  if (!member || !user) return <div className="stack entrance"><EntryHero/><Join id={id} demo={state.demo}/><RulesGuide/></div>
+  if (!member || !user) return <div className="stack entrance"><EntryHero/><Join id={id} demo={state.demo} pairedRehearsal={state.pairedRehearsal}/><RulesGuide/></div>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || state.stage !== 0 && now >= state.deadline
   if (state.stage === 5) return <Result id={id} state={state} display={false}/>
@@ -446,6 +448,13 @@ function AdminHome({id}: {id: string}) {
         </div>
       </details>}
     </Panel>}
+    <Panel title="동반 테스트">
+      <p>성효경은 1조 조장, 함께 테스트하는 사람은 테스트 2-1로 2조 조장에 입장합니다. 3~10조는 가상 조원으로 채웁니다.</p>
+      <button type="button" disabled={action.pending} onClick={async () => {
+        const result = await action.run<{id: string}>('create',{pairedRehearsal:true})
+        if (result) location.hash = href('display',result.id)
+      }}>동반 테스트 수업 열기</button>
+    </Panel>
     <Notice message={action.error}/>
   </div>
 }
@@ -628,6 +637,12 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
     {state.stage < 3 && <ProjectedRoster roster={roster}/>}
     <SimilarityGuide/>
     {state.stage === 5 ? <Result id={id} state={state} display/> : <Arena state={state} now={now} answer={live?.answer}/>}
+    {state.pairedRehearsal && round?.phase === 'hint' && !round.closed &&
+      Number(round.host) > 2 && !control.leaders[round.host] && live && <details>
+      <summary>가상 출제 조 힌트 입력</summary>
+      <p>가상 {teamLabel(round.host)}의 정답 · {live.answer}</p>
+      <WordForm round={round} action={action} admin disabled={state.paused || now >= round.deadline}/>
+    </details>}
     {state.stage === 4 && round && live && <SubmissionOverview round={round} live={live}/>}
 
     <Panel title="접속 현황"><div className="team-grid">{teams.map(team=>{
@@ -637,7 +652,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
           {m.uid && <div className="row"><button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button><button disabled={action.pending} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div>}</li>)}</ul></details>
     })}</div></Panel>
   </div><aside className="stack">
-    <Shares id={id} open={state.stage < 5}/>
+    <Shares id={id} open={state.stage < 5 && !state.pairedRehearsal}/>
     {state.demo && <Panel title="테스트 조 전환">
       <p className="muted">조를 열고 미리 입력된 가상 학생 이름으로 참가하세요.</p>
       <div className="row">{teams.map(team=><a className="button" key={team} target="_blank" rel="noreferrer" href={`${href('',id)}&test=${team}`}>{teamLabel(team)}</a>)}</div>
