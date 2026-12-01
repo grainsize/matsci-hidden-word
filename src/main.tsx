@@ -287,7 +287,7 @@ function EntryHero() {
   </div>
 }
 
-function Join({id, demo, pairedRehearsal = false}: {id: string; demo: boolean; pairedRehearsal?: boolean}) {
+function Join({id, demo, pairedRehearsal = false, defaultEntry = false}: {id: string; demo: boolean; pairedRehearsal?: boolean; defaultEntry?: boolean}) {
   const digits = 8
   const requiresNumber = !demo || pairedRehearsal
   const [name, setName] = useState(pairedRehearsal && testTeam === '1' ? '성효경'
@@ -301,7 +301,8 @@ function Join({id, demo, pairedRehearsal = false}: {id: string; demo: boolean; p
       try { await signInAnonymously(auth) }
       catch (error) { action.setError(optionalMessage(error)); return }
     }
-    await action.run('join', {name, studentNumber})
+    const result = await action.run<{sessionId?: string}>('join', {name, studentNumber, defaultEntry})
+    if (result?.sessionId) location.hash = href('', result.sessionId)
   }
   return <Panel title="학생 로그인" className="entry-panel"><form className="formgrid" onSubmit={join}>
     <label>이름<input autoComplete="off" placeholder={demo ? '등록한 연습 이름 또는 테스트 이름' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
@@ -312,7 +313,7 @@ function Join({id, demo, pairedRehearsal = false}: {id: string; demo: boolean; p
   </Panel>
 }
 
-function Student({id, user, state, now}: {id: string; user: User | null; state: State; now: number}) {
+function Student({id, user, state, now, defaultEntry}: {id: string; user: User | null; state: State; now: number; defaultEntry: boolean}) {
   const membership = useDoc<Member>(user ? `sessions/${id}/members/${user.uid}` : '')
   const member = membership?.value
   const room = useDoc<Room>(member ? `sessions/${id}/teams/${member.team}` : '')?.value
@@ -325,7 +326,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
     const timer = setInterval(ping, 35000 + Math.random()*12000)
     return () => clearInterval(timer)
   }, [id, member?.id])
-  if (!member || !user) return <div className="stack entrance"><EntryHero/><Join id={id} demo={state.demo} pairedRehearsal={state.pairedRehearsal}/><RulesGuide/></div>
+  if (!member || !user) return <div className="stack entrance"><EntryHero/><Join id={id} demo={state.demo} pairedRehearsal={state.pairedRehearsal} defaultEntry={defaultEntry}/><RulesGuide/></div>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || state.stage !== 0 && now >= state.deadline
   async function logout() {
@@ -471,19 +472,29 @@ function AdminHome({id}: {id: string}) {
 function Shares({id, open}: {id: string; open: boolean}) {
   const entry = useAction(id)
   const [published, setPublished] = useState(false)
+  const [copyMessage, setCopyMessage] = useState('')
   const student = new URL(href('',id), macAdmin ? publicGameUrl : location.href).href
   const [qr, setQr] = useState('')
   useEffect(() => { void QRCode.toDataURL(student, {width: 320, margin: 2}).then(setQr) }, [student])
   return <Panel title="학생 접속">
     {qr && <a href={qr} download="matsci-qr.png"><img className="qr" src={qr} alt="학생 접속 QR 코드"/></a>}
     <div className="stack"><a href={student} target="_blank" rel="noreferrer">학생 입장 화면</a>
+      <button type="button" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(student)
+          setCopyMessage('학생 링크를 복사했습니다.')
+        } catch {
+          setCopyMessage('아래 학생 주소를 복사해 주세요.')
+        }
+      }}>학생 링크 복사</button>
+      {copyMessage && <p role="status">{copyMessage}</p>}
       {qr && <a href={qr} download="matsci-qr.png">QR 코드 다운로드</a>}
       {open && <button type="button" disabled={entry.pending} onClick={async()=>{
         if (await entry.run('publishEntry')) setPublished(true)
       }}>학생 기본 주소에 이 세션 연결</button>}
       {published && <p role="status">이 세션은 학생 기본 주소에서 바로 입장할 수 있습니다.</p>}
       <Notice message={entry.error}/>
-      {location.hostname !== 'localhost' && !emulated && <p className="share-url">{student}</p>}
+      <p className="share-url">{student}</p>
       {emulated && <p className="muted">이 링크는 실행 중인 로컬 환경에서 사용합니다.</p>}
     </div>
   </Panel>
@@ -630,6 +641,10 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
             : '본게임의 힌트, 제출 기록, 점수를 초기화하고 출제 단어를 다시 선택할까요?'
           if (confirm(message)) void action.run('backStage', {stage: state.stage})
         }}>{state.stage === 3 ? '출제 선택 취소 · 개인 연습으로' : '본게임 취소 · 출제 단어 선택으로'}</button>}
+        {state.stage !== 0 && <button type="button" disabled={action.pending} onClick={() => {
+          if (confirm('게임 기록과 점수를 초기화하고 대기실로 돌아갈까요? 학생 접속은 유지됩니다.'))
+            void action.run('reset')
+        }}>대기실로 돌아가기</button>}
         {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {round?.phase === 'hint' && !round.closed && <button disabled={action.pending || state.paused} onClick={()=>action.run('startGuessing')}>힌트 종료 · 추리 시작</button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
@@ -645,6 +660,10 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       {state.stage >= 3 && <details><summary>조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
     </Panel>
     {state.pairedRehearsal && <Panel title="테스트 계정 다시 로그인">
+      <button type="button" disabled={action.pending} onClick={async () => {
+        if (!confirm('동반 테스트 참가자의 접속과 점수를 초기화하고 대기실에서 다시 시작할까요?')) return
+        if (await action.run('restartRehearsal')) setReloginMessage('모든 테스트 참가자의 접속을 종료했습니다. 학생 화면에서 다시 로그인하세요.')
+      }}>모두 로그아웃 · 대기실부터 다시 시작</button>
       <div className="row">
         {roster.filter(student => student.team === '1' && student.name === '성효경' ||
           student.team === '2' && student.name === '최현주').map(student =>
@@ -692,8 +711,11 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
         <button disabled={action.pending} onClick={async()=>{const out=await action.run<{words: unknown}>('vocab');if(out) download('materials-vocabulary.json',JSON.stringify(out.words,null,2),'application/json')}}>현재 용어집 받기</button></div>
       </details>}
       <p className="online" role="status">{message}</p>
-      <details><summary>내보내기 · 초기화</summary>
-        <div className="row"><button disabled={action.pending} onClick={()=>exportResults('csv')}>CSV 내보내기</button><button disabled={action.pending} onClick={()=>exportResults('json')}>JSON 내보내기</button></div>
+      <div className="row" role="group" aria-label="결과 내보내기">
+        <button disabled={action.pending} onClick={()=>exportResults('csv')}>CSV 내보내기</button>
+        <button disabled={action.pending} onClick={()=>exportResults('json')}>JSON 내보내기</button>
+      </div>
+      <details><summary>세션 초기화 · 삭제</summary>
         <div className="row"><button disabled={action.pending} onClick={()=>{if(confirm('점수와 라운드를 초기화할까요?')) void action.run('reset')}}>게임 초기화</button>
         <button className="danger" disabled={action.pending} onClick={async()=>{if(confirm('이 세션의 명단과 결과를 영구 삭제할까요?')){const done=await action.run('delete');if(done)location.hash=href('display','')}}}>세션 삭제</button></div>
       </details>
@@ -760,11 +782,10 @@ function App() {
   else if (!id && mode === 'display') content = <AdminHome id={id}/>
   else if (needsEntry && (!id || snapshot && !state)) content = <>
     <EntryHero/>
-    <Panel title="학생 로그인" className="entry-panel">
-      <p role="status">{entryStatus === 'loading' ? '수업에 연결하는 중입니다.'
-        : entryStatus === 'error' ? '수업 서버에 다시 연결하는 중입니다.'
-        : '교수자가 수업 대기실을 연결하면 학생 로그인 화면이 자동으로 열립니다.'}</p>
-    </Panel>
+    <p role="status">{entryStatus === 'loading' ? '수업에 연결하는 중입니다.'
+      : entryStatus === 'error' ? '수업 서버에 다시 연결하는 중입니다.'
+      : '실전 수업이 연결되면 입장할 수 있습니다. 동반 테스트 계정은 아래에서 로그인하세요.'}</p>
+    <Join id="" demo={false} defaultEntry/>
     <RulesGuide/>
   </>
   else if (!id) content = <Notice message="학생 입장 또는 프로젝터 메뉴를 선택하세요."/>
@@ -772,7 +793,7 @@ function App() {
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
   else if (mode === 'display') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
-  else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
+  else content = <Student id={id} state={state} user={identity.user} now={now} defaultEntry={needsEntry} key={id}/>
   return <div className={mode === 'display' ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">

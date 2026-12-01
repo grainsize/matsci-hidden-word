@@ -28,6 +28,8 @@ if (credentialJson) {
 }
 const db = getFirestore();
 const entryRef = db.collection('_site').doc('studentEntry');
+const rehearsalEntryRef = db.collection('_site').doc('rehearsalEntry');
+const rehearsalLinkLifetime = 60 * 60 * 1000;
 const local = process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-matsci';
 const options = {region: 'asia-northeast3', memory: '1GiB', timeoutSeconds: 120, maxInstances: 4, concurrency: 12};
 const reject = (message, code = 'failed-precondition') => { throw new HttpsError(code, message); };
@@ -203,6 +205,7 @@ async function create(req) {
     ...(pairedRehearsal ? {pairedRehearsal: true} : {})
   });
   if (!demo) batch.set(entryRef, {id});
+  if (pairedRehearsal) batch.set(rehearsalEntryRef, {id, expiresAt: Date.now() + rehearsalLinkLifetime});
   batch.create(r.control, settings);
   batch.create(r.roster, {members: roster});
   for (const team of teams) batch.create(r.team(team), teamView(settings, roster, team));
@@ -246,7 +249,18 @@ async function command(req) {
   const uid = req.auth?.uid;
   if (!uid) reject('인증이 필요합니다.', 'unauthenticated');
   const p = req.data || {};
-  const {action, id} = p;
+  const {action} = p;
+  let {id} = p;
+  let rehearsalShortcut = false;
+  if (action === 'join' && p.defaultEntry === true && typeof p.name === 'string' &&
+      Object.values(rehearsalLeaders).some(leader => normalize(p.name) === normalize(leader.name) &&
+        studentNumber(p.studentNumber) === leader.pin)) {
+    const entry = (await rehearsalEntryRef.get()).data();
+    if (!validId(entry?.id) || !(entry.expiresAt > Date.now()))
+      reject('전광판에서 동반 테스트 수업을 열어 주세요. 기본 주소 연결은 한 시간 동안 유효합니다.');
+    id = entry.id;
+    rehearsalShortcut = true;
+  }
   if (action === 'personalPractice') {
     const base = concept(short(p.base, 40), seed);
     const compare = concept(short(p.word, 40), seed);
@@ -366,7 +380,7 @@ async function command(req) {
     computed = {key: round.key, attempt: round.attempt, identity: hint.key, score: await similarity(db, answer, hint)};
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage','restartRehearsal']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','leave','ping','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -392,6 +406,8 @@ async function command(req) {
       return {ok: true};
     }
     if (action === 'join' || action === 'ping') {
+      if (rehearsalShortcut && (!state.pairedRehearsal || state.stage === 5))
+        reject('동반 테스트 수업을 다시 열어 주세요.');
       const student = member
         ? roster.members.find(entry => entry.id === member.id)
         : action === 'join' && roster.members.find(entry => entry.key === normalize(short(p.name, 40)));
@@ -415,7 +431,7 @@ async function command(req) {
         tx.set(r.control, config);
       }
       tx.set(r.team(student.team), room);
-      return {ok: true};
+      return {ok: true, ...(rehearsalShortcut ? {sessionId: id} : {})};
     }
     if (action === 'leader' || action === 'resetMember' || action === 'leave') {
       if (action === 'leave' && !member) return {ok: true};
@@ -462,11 +478,25 @@ async function command(req) {
         ...(selected ? {selected} : {})
       });
     }
-    if (action === 'reset' || action === 'backStage') {
+    if (action === 'reset' || action === 'backStage' || action === 'restartRehearsal') {
       if (action === 'backStage' && (p.stage !== state.stage || ![3, 4].includes(state.stage)))
         reject('출제 단어 선택 또는 본게임에서만 이전 단계로 돌아갈 수 있습니다.');
-      const target = action === 'reset' ? 0 : state.stage === 4 ? 3 : 1;
+      const restart = action === 'restartRehearsal';
+      if (restart && !state.pairedRehearsal) reject('동반 테스트 수업에서만 사용할 수 있습니다.');
+      const target = action !== 'backStage' ? 0 : state.stage === 4 ? 3 : 1;
       const rooms = (await tx.getAll(...teams.map(r.team))).map(data);
+      if (restart) {
+        config.leaders = {};
+        for (const room of rooms) {
+          for (const profile of room.roster) {
+            if (profile.uid) tx.delete(r.member(profile.uid));
+            profile.uid = null;
+            profile.seen = 0;
+          }
+          room.leader = null;
+        }
+        tx.set(rehearsalEntryRef, {id, expiresAt: time + rehearsalLinkLifetime});
+      }
       const oldArchive = config.archive;
       config.selected = {};
       config.archive = [];
