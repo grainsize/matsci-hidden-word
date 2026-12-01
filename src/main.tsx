@@ -282,6 +282,9 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
   </div>
 }
 
+const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === 'http://127.0.0.1:8788'
+const publicGameUrl = 'https://grainsize.github.io/matsci-hidden-word/'
+
 function AdminAuth({user}: {user: User | null}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -296,7 +299,17 @@ function AdminAuth({user}: {user: User | null}) {
         await invoke('demoAdmin')
         await auth.currentUser?.getIdToken(true)
       } else {
-        const result = await signInWithEmailAndPassword(auth,email,password)
+        let credentials = {email, password}
+        if (macAdmin) {
+          const response = await fetch('/mac-admin-login', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({code: password})
+          })
+          const result = await response.json()
+          if (!response.ok) throw Error(result.error || '교수자 로그인에 실패했습니다.')
+          credentials = result
+        }
+        const result = await signInWithEmailAndPassword(auth, credentials.email, credentials.password)
         const claims = (await result.user.getIdTokenResult()).claims
         if (claims.admin !== true) setError('이 계정에 교수자 권한이 없습니다.')
       }
@@ -305,8 +318,8 @@ function AdminAuth({user}: {user: User | null}) {
   }
   return <Panel title="교수자 로그인">
     <form className="formgrid" onSubmit={e => { e.preventDefault(); void login(false) }}>
-      <label>이메일<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} /></label>
-      <label>비밀번호<input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
+      {!macAdmin && <label>이메일<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} /></label>}
+      <label>{macAdmin ? '교수자 코드' : '비밀번호'}<input type="password" required inputMode={macAdmin ? 'numeric' : undefined} maxLength={macAdmin ? 5 : undefined} autoComplete={macAdmin ? 'off' : 'current-password'} value={password} onChange={e=>setPassword(e.target.value)} /></label>
       <button className="primary" disabled={busy}>로그인</button>
     </form>
     {emulated && <button onClick={() => login(true)} disabled={busy}>로컬 테스트 교수자로 접속</button>}
@@ -344,13 +357,13 @@ function AdminHome({id}: {id: string}) {
 const saveCodes = (codes: Code[]) => download('개인-입장-코드.csv', csv([['이름','조','개인 코드'], ...codes.map(c => [c.name,c.team,c.code])]), 'text/csv;charset=utf-8')
 
 function Shares({id}: {id: string}) {
-  const student = new URL(href('',id), location.href).href
+  const student = new URL(href('',id), macAdmin ? publicGameUrl : location.href).href
   const [qr, setQr] = useState('')
   useEffect(() => { void QRCode.toDataURL(student, {width: 320, margin: 2}).then(setQr) }, [student])
   return <Panel title="학생 접속">
     {qr && <a href={qr} download="matsci-qr.png"><img className="qr" src={qr} alt="학생 접속 QR 코드"/></a>}
     <div className="stack"><a href={student} target="_blank" rel="noreferrer">학생 입장 화면</a>
-      <a href={href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
+      <a href={macAdmin ? new URL(href('display',id), publicGameUrl).href : href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
       {qr && <a href={qr} download="matsci-qr.png">QR 코드 다운로드</a>}
       {location.hostname !== 'localhost' && !emulated && <p className="share-url">{student}</p>}
       {emulated && <p className="muted">이 링크는 실행 중인 로컬 환경에서 사용합니다.</p>}
