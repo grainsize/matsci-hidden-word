@@ -89,3 +89,9 @@ Hugging Face Spaces를 사용하는 경우 Docker SDK와 CPU Basic을 선택합�
 - 호스트가 Google ADC를 지원하지 않으면, 해당 프로젝트에서 Firestore 쓰기 권한을 부여한 전용 서비스 계정의 JSON을 **호스트의 비밀 설정** `FIREBASE_SERVICE_ACCOUNT_JSON`에 저장합니다. 이 값은 GitHub 워크플로, 저장소, 브라우저에 넣지 않습니다.
 
 무료 호스트는 유휴 상태에서 정지할 수 있습니다. 수업 전에 호스트를 깨우고 테스트 세션에서 학생 입장과 단어 유사도 응답을 확인합니다.
+
+#### 수업 중 Mac에서 실행
+
+Mac에 Node.js, Google Cloud CLI, cloudflared를 설치하고 `gcloud auth application-default login`으로 `scikey-words`에 권한이 있는 Google 계정을 연결합니다. 저장소를 내려받은 뒤 `bash scripts/start-mac-class.sh`를 실행합니다. 스크립트는 게임 서버, Mac 잠자기 방지 및 HTTPS 터널을 함께 실행합니다. 수업이 끝나면 같은 터미널에서 Ctrl+C로 종료합니다.
+
+임시 Cloudflare 주소는 터널을 새로 켤 때 달라집니다. 수업 전에 출력된 HTTPS 주소 끝에 `/command`를 붙여 GitHub Pages의 게임 서버 설정에 반영하고 배포하세요. 학생에게 공유하는 Pages 주소는 그대로 유지됩니다. Mac의 덮개는 열어 두고 인터넷 연결을 유지하세요.

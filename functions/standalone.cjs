@@ -29,4 +29,4 @@ const sweep = setInterval(async () => {
 }, 60000);
 sweep.unref();
 
-server.listen(port, '0.0.0.0', () => console.log(`MATSCI game server listening on ${port}`));
+server.listen(port, process.env.GAME_BIND_HOST || '0.0.0.0', () => console.log(`MATSCI game server listening on ${port}`));
