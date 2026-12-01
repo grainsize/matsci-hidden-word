@@ -179,3 +179,18 @@ button.primary:not(:disabled):hover,.button.primary:hover {background:#f5d59e}
 .dictionary-rule {display:grid; gap:.4rem; border-left:3px solid #ad805d}
 .dictionary-rule p {color:var(--muted)}
 .dictionary-rule .status-callout button {margin-top:.45rem}
+
+
+.projected-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+}
+
+.projected-roster ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+}

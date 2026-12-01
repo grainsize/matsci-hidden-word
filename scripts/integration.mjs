@@ -111,14 +111,14 @@ const selected = {}
 const allWords = new Set()
 for (const team of groups) {
   const owned = await room(team,leaders[team].idToken)
-  assert.equal(owned.candidates.length,6)
+  assert.equal(owned.candidates.length,4)
   for (const word of owned.candidates) allWords.add(word.id)
   const choice = owned.candidates[0]
   selected[team] = choice.ko
   await callStudent(leaders[team],'vote',{word:choice.id})
   await callStudent(leaders[team],'choose',{word:choice.id})
 }
-assert.equal(allWords.size,60)
+assert.equal(allWords.size,40)
 const settingsDoc = await read(`${publicPath}/private/control`,adminToken)
 let rules = {...doc(settingsDoc).rules, maxHints: 1}
 await admin('settings',{rules})

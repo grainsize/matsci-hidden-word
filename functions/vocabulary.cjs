@@ -3,6 +3,8 @@ const path = require('node:path');
 
 const normalize = value => value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, '');
 const labels = word => [word.ko, word.en, ...word.aliases];
+const glossary = new Map(require('./dictionary-supplement.json').map(([name, , , definition]) =>
+  [normalize(name), {name, definition}]));
 const conceptGroups = new Map();
 fs.readFileSync(path.join(__dirname, 'concept-groups.txt'), 'utf8').trim().split('\n')
   .forEach((line, group) => {
@@ -71,6 +73,7 @@ function concept(value, words) {
   const key = normalize(value);
   const free = value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
   const word = words.find(w => labels(w).some(label => normalize(label) === key));
+  const supplement = glossary.get(key);
   return word
     ? {
       key: word.id,
@@ -79,10 +82,13 @@ function concept(value, words) {
       related: word.related.map(normalize),
       groups: conceptGroups.get(normalize(word.ko)) || []
     }
-    : {key: `free:${free}`, text: free};
+    : {
+      key: `free:${free}`,
+      text: supplement ? `${supplement.name}. ${supplement.definition}` : free
+    };
 }
 
-const candidatesPerTeam = 6;
+const candidatesPerTeam = 4;
 const teamCount = 10;
 
 function candidates(words, fields, levels, excluded) {

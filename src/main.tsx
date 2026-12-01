@@ -141,7 +141,7 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 6개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 85% 이상에 도달하면 추가 힌트 제출이 종료됩니다.</span></li>
+      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 85% 이상에 도달하면 추가 힌트 제출이 종료됩니다.</span></li>
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
       <li><strong>배점 확인하기</strong><span>맞힌 조마다 1점, 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다. 2라운드에서는 모든 승점이 두 배입니다.</span></li>
     </ol>
@@ -308,7 +308,7 @@ function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; d
 function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; action: Action; disabled: boolean}) {
   const leader = room.leader === uid
   return <Panel title="우리 조 출제 단어">
-    <p className="muted">후보 {room.candidates?.length ?? 6}개 중 하나에 투표하세요. 조장이 최종 확정합니다.</p>
+    <p className="muted">후보 {room.candidates?.length ?? 4}개 중 하나에 투표하세요. 조장이 최종 확정합니다.</p>
     {room.selected && <p className="online">확정 · {room.selected.ko.replace(/\s+/gu, '')}</p>}
     <div className="choices">{room.candidates?.map(word => <article key={word.id}>
       <span className="tag">난이도 {word.difficulty}</span><h3>{word.ko.replace(/\s+/gu, '')}</h3>
@@ -537,7 +537,7 @@ function Shares({id, open}: {id: string; open: boolean}) {
   return <Panel title="학생 접속">
     {qr && <a href={qr} download="matsci-qr.png"><img className="qr" src={qr} alt="학생 접속 QR 코드"/></a>}
     <div className="stack"><a href={student} target="_blank" rel="noreferrer">학생 입장 화면</a>
-      <a href={macAdmin ? new URL(href('display',id), publicGameUrl).href : href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
+      <a href={href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
       {qr && <a href={qr} download="matsci-qr.png">QR 코드 다운로드</a>}
       {open && <button type="button" disabled={entry.pending} onClick={async()=>{
         if (await entry.run('publishEntry')) setPublished(true)
@@ -615,12 +615,28 @@ function SubmissionOverview({round, live}: {round: Round; live: Live}) {
   </Panel>
 }
 
-function Admin({state, id, now}: {state: State; id: string; now: number}) {
-  const control = useDoc<Control>(`sessions/${id}/private/control`)?.value
+function useTeamRoster(id: string) {
   const [roster, setRoster] = useState<Member[]>()
   useEffect(() => onSnapshot(collection(db, `sessions/${id}/teams`), snapshot => {
     setRoster(snapshot.docs.flatMap(entry => (entry.data() as Room).roster.map(member => ({...member, team: entry.id}))))
   }), [id])
+  return roster
+}
+
+function ProjectedRoster({id}: {id: string}) {
+  const roster = useTeamRoster(id)
+  if (!roster) return <p role="status">조편성 정보를 불러오는 중입니다.</p>
+  return <section className="stack" aria-label="학생 조편성">
+    <h1>조편성 결과</h1>
+    <div className="projected-roster">{teams.map(team => <Panel key={team} title={teamLabel(team)}>
+      <ul>{roster.filter(member => member.team === team).map(member => <li key={member.id}>{member.name}</li>)}</ul>
+    </Panel>)}</div>
+  </section>
+}
+
+function Admin({state, id, now}: {state: State; id: string; now: number}) {
+  const control = useDoc<Control>(`sessions/${id}/private/control`)?.value
+  const roster = useTeamRoster(id)
   const [hostTeams, setHostTeams] = useState(teams.slice(0, mainRoundCount))
   const live = useDoc<Live>(`sessions/${id}/private/live`)?.value
   const action = useAction(id)
@@ -791,6 +807,7 @@ function App() {
     </Panel>{mode !== 'display' && <RulesGuide expanded/>}</>
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
+  else if (mode === 'display' && state.stage === 0 && identity?.admin) content = <ProjectedRoster id={id} key={id}/>
   else if (mode === 'display') content = state.stage === 5 ? <Result state={state} id={id} display/> : <Arena state={state} now={now} display/>
   else if (mode === 'admin') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>

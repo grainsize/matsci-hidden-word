@@ -11,19 +11,31 @@ test('registered Korean, English and acronym aliases resolve to one concept', ()
   assert.equal(concept('Quantum dot', seed).key, concept(' QUANTUM  DOT ', seed).key);
 });
 
-test('candidate allocation gives all teams six unique items at comparable difficulty', () => {
-  assert.equal(vocabulary(seed).filter(word => word.eligible).length, 180);
+test('candidate allocation gives all teams four unique items at comparable difficulty', () => {
+  assert.equal(vocabulary(seed).filter(word => word.eligible).length, 120);
   const examples = require('./practice-examples.json');
   const exampleIds = new Set(examples.map(name => concept(name, seed).key));
   assert(!seed.some(word => word.eligible && exampleIds.has(word.id)));
   const output = candidates(seed, [], [1, 2, 3], 'dislocation');
-  assert(output.every(team => team.length === 6));
-  assert.equal(new Set(output.flat().map(word => word.id)).size, 60);
+  assert(output.every(team => team.length === 4));
+  assert.equal(new Set(output.flat().map(word => word.id)).size, 40);
   assert(!output.flat().some(word => word.id === 'dislocation'));
   for (const level of [1, 2, 3]) {
     const counts = output.map(items => items.filter(item => item.difficulty === level).length);
     assert(Math.max(...counts) - Math.min(...counts) <= 1);
   }
+});
+
+test('all 500 student dictionary terms have a definition', () => {
+  const supplement = require('./dictionary-supplement.json');
+  const entries = [
+    ...seed.map(word => [word.ko, word.definition]),
+    ...supplement.map(([name, , , definition]) => [name, definition])
+  ];
+  assert.equal(entries.length, 500);
+  assert.equal(new Set(entries.map(([name]) => name.replace(/\s+/gu, ''))).size, 500);
+  assert(entries.every(([, definition]) => definition.trim()));
+  assert.match(concept('입계부식', seed).text, /결정립계/);
 });
 
 test('awards follow server submission order, apply wrong penalties and accumulate only once', () => {
@@ -83,9 +95,9 @@ test('grain refinement is related to strength, especially yield strength', async
   assert.equal(await score('결정립미세화', 'Grain refinement'), 100);
 });
 
-test('all 180 answers have domain context and require evidence for an 85% hint', () => {
+test('all 120 answers have domain context and require evidence for an 85% hint', () => {
   const pool = seed.filter(word => word.eligible);
-  assert.equal(pool.length, 180);
+  assert.equal(pool.length, 120);
   const concepts = seed.map(word => concept(word.ko, seed));
   const unrelated = concept('커피', seed);
   for (const word of pool) {

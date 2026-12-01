@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import source from '../functions/vocabulary.txt?raw'
-import supplement from './dictionary-supplement.json'
+import supplement from '../functions/dictionary-supplement.json'
 
 const compact = (value: string) => value.normalize('NFKC').replace(/\s+/gu, '')
 const searchText = (value: string) => compact(value).toLowerCase()
@@ -29,8 +29,8 @@ for (const line of source.trim().split('\n')) {
   }
 }
 const fields = [...new Set(terms.map(term => term.field))]
-for (const [name, group, aliases] of supplement as [string, string, string[]][]) {
-  terms.push(entry(name, group, '', aliases))
+for (const [name, group, aliases, definition] of supplement as [string, string, string[], string][]) {
+  terms.push(entry(name, group, definition, aliases))
 }
 terms.sort((a, b) => alphabet.compare(a.name, b.name))
 
@@ -59,7 +59,7 @@ export function Dictionary({initiallyOpen = false, tutorial = false}: {initially
       {matches.slice(0, visible).map(term => <li key={term.name}>
         <div className="between"><strong>{term.name}</strong><small>{term.field}</small></div>
         {!!term.aliases.length && <p className="muted">다른 표기 · {term.aliases.join(' · ')}</p>}
-        {term.definition ? <p>{term.definition}</p> : <small>금속용어집 표제어</small>}
+        <p>{term.definition}</p>
       </li>)}
     </ul>
     {visible < matches.length && <button type="button" onClick={() => setVisible(previous => previous + 16)}>더 보기</button>}
