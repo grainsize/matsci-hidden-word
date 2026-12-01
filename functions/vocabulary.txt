@@ -36,9 +36,10 @@
 면결함|Planar defect||결정 내에서 면으로 확장된 구조 불연속|1
 전위|Dislocation||결정 격자의 미끄럼을 매개하는 선결함으로 버거스 벡터로 특징지어진다|1|슬립,버거스 벡터,칼날전위
 칼날전위|Edge dislocation|날전위,에지 전위|여분 반원자면 끝의 선결함으로 버거스 벡터와 전위선이 수직이다|2
-나사전위|Screw dislocation||원자면이 나선형으로 이어지고 버거스 벡터와 전위선이 평행한 전위|2
+나선전위|Screw dislocation|나사전위|원자면이 나선형으로 이어지고 버거스 벡터와 전위선이 평행한 전위|2
 혼합전위|Mixed dislocation||칼날과 나사 성분을 함께 갖는 전위|2
 버거스 벡터|Burgers vector||전위 주위를 순회한 버거스 회로의 닫힘 실패를 나타내는 벡터|2|전위,격자 왜곡
+적층결함에너지|Stacking fault energy|적층 결함 에너지|적층 순서가 어긋난 면을 만드는 데 필요한 단위 면적당 초과 에너지|3
 적층결함|Stacking fault||결정의 정상적인 원자면 적층 순서가 국소적으로 어긋난 결함|2
 결정립계|Grain boundary|입계|결정 방위가 다른 인접 결정립의 경계|1
 쌍정계면|Twin boundary||서로 거울 대응하는 두 결정 영역의 경계|2
@@ -108,6 +109,7 @@
 오로완 기구|Orowan mechanism||비전단성 입자를 지나는 전위가 휘어져 입자 주변에 고리를 남기는 기구|3
 석출물 전단|Precipitate shearing||활주 전위가 장애물인 석출물을 가르며 통과하는 과정|3
 분산강화|Dispersion strengthening||분산된 안정 미립자가 전위 운동을 방해하여 강도를 높이는 기구|2
+석출상|Precipitated phase||과포화 고용체에서 분리되어 나타나는 새로운 상으로 석출물의 구조와 조성을 결정한다|2
 석출물|Precipitate||과포화 고용체에서 확산에 의해 형성된 별도 상의 입자|2
 정합계면|Coherent interface||양쪽 상의 원자면이 계면에서 연속적으로 이어지는 경계|3
 비정합계면|Incoherent interface||양쪽 상의 원자 배열이 계면에서 규칙적으로 대응하지 않는 경계|3
@@ -123,8 +125,8 @@
 공공 확산|Vacancy diffusion||원자가 인접 공공과 위치를 교환하며 이동하는 확산 기구|2
 활성화에너지|Activation energy||열적 과정이 진행되는 데 넘어야 하는 에너지 장벽|2
 확산계수|Diffusion coefficient|확산율|농도 구배와 확산 플럭스의 비례 계수|2
-픽의 제1법칙|Fick first law|픽 1법칙,Fick's first law|확산 플럭스가 농도 구배의 반대 방향으로 비례한다는 법칙|2
-픽의 제2법칙|Fick second law|픽 2법칙,Fick's second law|확산 때문에 농도 분포가 시간에 따라 변하는 미분 방정식|3
+픽의 제일법칙|Fick first law|픽의 제1법칙,픽 1법칙,Fick's first law|확산 플럭스가 농도 구배의 반대 방향으로 비례한다는 법칙|2
+픽의 제이법칙|Fick second law|픽의 제2법칙,픽 2법칙,Fick's second law|확산 때문에 농도 분포가 시간에 따라 변하는 미분 방정식|3
 아레니우스 관계|Arrhenius relation||온도 의존 속도가 절대온도의 역수에 대해 지수 함수 형태를 따른다는 관계|2
 자유에너지|Gibbs free energy|깁스 자유에너지|일정 온도와 압력에서 평형을 결정하는 퍼텐셜로 엔탈피에서 온도와 엔트로피의 곱을 뺀 값|2
 엔탈피|Enthalpy||내부에너지에 압력과 부피의 곱을 더한 상태함수|1

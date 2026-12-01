@@ -5,7 +5,7 @@ import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
 import type { Code, Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
-import training from './training-data.json'
+import practiceExamples from '../functions/practice-examples.json'
 import './style.css'
 
 const stages = ['대기실', '자유 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
@@ -133,42 +133,26 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 6개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다.</span></li>
+      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 6개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 85% 이상에 도달하면 추가 힌트 제출이 종료됩니다.</span></li>
       <li><strong>추리하기</strong><span>출제 조 외에는 힌트와 유사도를 보고 후보를 제안하세요. 조장이 답을 제출합니다. 힌트가 끝나도 남은 시간 동안 추리할 수 있습니다. 기본 배점은 정답 순서대로 10·7·5·2점, 오답은 1점 감점입니다.</span></li>
     </ol>
   </details>
 }
 
 function QuickTraining() {
-  const [target, setTarget] = useState(0)
-  const [guess, setGuess] = useState(1)
-  const [history, setHistory] = useState<Hint[]>([])
   return <>
     <div className="entry-hero"><p className="kicker">개인 연습</p><h1>유사도 <span>추리</span></h1>
-      <p>정답을 고르고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>
-    <Panel title="예시 단어로 체험" className="training-panel">
-      <form className="formgrid" onSubmit={event => {
-        event.preventDefault()
-        const word = training.names[guess]
-        setHistory(previous => [...previous.filter(entry => entry.word !== word), {word, score: training.scores[target][guess]}])
-      }}>
-        <label>내가 정한 정답<select value={target} onChange={e => {setTarget(Number(e.target.value)); setHistory([])}}>
-          {training.names.map((name, i) => <option key={name} value={i}>{name}</option>)}</select></label>
-        <label>비교할 단어<select value={guess} onChange={e => setGuess(Number(e.target.value))}>
-          {training.names.map((name, i) => <option key={name} value={i}>{name}</option>)}</select></label>
-        <button className="primary wide">유사도 확인</button>
-      </form>
-      <div className="stack" aria-live="polite">{history.slice().sort((a,b)=>b.score-a.score).map(entry => <Meter key={entry.word} {...entry}/>)}</div>
-      <p className="muted">예시 단어의 점수는 실제 게임 모델로 계산했습니다. 수업 모의 게임에서는 원하는 단어를 직접 입력할 수 있습니다.</p>
-    </Panel>
+      <p>정답을 정하고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>
+    <Practice id="" uid="personal" disabled={false} standalone/>
     <RulesGuide expanded/>
   </>
 }
 
-function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; disabled: boolean; mock?: boolean}) {
+function Practice({id, uid, disabled, mock = false, standalone = false}: {id: string; uid: string; disabled: boolean; mock?: boolean; standalone?: boolean}) {
   const historyKey = `matsci-practice:${id}:${uid}:${mock ? "mock" : "free"}`
   const [base, setBase] = useState('')
   const [word, setWord] = useState('')
+  const [signingIn, setSigningIn] = useState(false)
   const [history, setHistory] = useState<(Hint & {base: string})[]>(() => {
     try { return JSON.parse(sessionStorage.getItem(historyKey) || '[]') }
     catch { return [] }
@@ -176,7 +160,19 @@ function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; d
   const action = useAction(id)
   async function compare(event: FormEvent) {
     event.preventDefault()
-    const result = await action.run<{score: number}>('practice', {base, word})
+    if (standalone) {
+      setSigningIn(true)
+      try {
+        await auth.authStateReady()
+        if (!auth.currentUser) await signInAnonymously(auth)
+      } catch (error) {
+        action.setError(optionalMessage(error))
+        return
+      } finally {
+        setSigningIn(false)
+      }
+    }
+    const result = await action.run<{score: number}>(standalone ? 'personalPractice' : 'practice', {base, word})
     if (result) {
       const entries = [{base, word, score: result.score}, ...history].slice(0, 300)
       setHistory(entries)
@@ -184,13 +180,13 @@ function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; d
       setWord('')
     }
   }
-  return <Panel title={mock ? '나만의 모의 게임' : '단어 유사도 실험'} className="training-panel">
+  return <Panel title={mock ? '나만의 모의 게임' : standalone ? '정답과 비교 단어 입력' : '단어 유사도 실험'} className="training-panel">
     <p className="muted">{mock ? '정답 단어를 직접 정하고, 여러 단어를 넣어 어떤 힌트가 가장 가까운지 비교하세요. 기록은 내 화면에만 보이므로 본게임 점수에 반영되지 않습니다.' : '두 단어를 입력하면 본게임과 같은 모델로 유사도를 계산합니다.'}</p>
-    {mock && <div className="row" aria-label="정답 예시">{training.names.slice(0, 5).map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>}
+    {(mock || standalone) && <div className="row" aria-label="정답 예시">{practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>}
     <form onSubmit={compare} className="formgrid">
-      <label>{mock ? '내가 정한 정답' : '기준 단어'}<input value={base} onChange={e => setBase(e.target.value)} placeholder="예: 전위" required maxLength={80}/></label>
-      <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="예: 버거스 벡터" required maxLength={80}/></label>
-      <button className="primary" disabled={disabled || action.pending || !base.trim() || !word.trim()}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
+      <label>{mock || standalone ? '내가 정한 정답' : '기준 단어'}<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 단어 입력" required maxLength={80}/></label>
+      <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="직접 입력" required maxLength={80}/></label>
+      <button className="primary" disabled={disabled || action.pending || signingIn || !base.trim() || !word.trim()}>{action.pending || signingIn ? '유사도 계산 중…' : '유사도 확인'}</button>
     </form>
     <Notice message={action.error}/>
     {!!history.length && <><div className="between"><h3>내 비교 기록</h3><button onClick={() => {setHistory([]); sessionStorage.removeItem(historyKey)}}>기록 초기화</button></div>
@@ -202,9 +198,9 @@ function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; act
   const leader = room.leader === uid
   return <Panel title="우리 조 출제 단어">
     <p className="muted">후보 {room.candidates?.length ?? 6}개 중 하나에 투표하세요. 조장이 최종 확정합니다.</p>
-    {room.selected && <p className="online">확정 · {room.selected.ko}</p>}
+    {room.selected && <p className="online">확정 · {room.selected.ko.replace(/\s+/gu, '')}</p>}
     <div className="choices">{room.candidates?.map(word => <article key={word.id}>
-      <span className="tag">난이도 {word.difficulty}</span><h3>{word.ko}</h3><p className="muted">{word.en}</p>
+      <span className="tag">난이도 {word.difficulty}</span><h3>{word.ko.replace(/\s+/gu, '')}</h3>
       <div className="row"><button disabled={disabled || !!room.selected || action.pending} onClick={() => action.run('vote',{word: word.id})}>
         {room.votes?.[uid] === word.id ? '내 투표' : '투표'} · {Object.values(room.votes || {}).filter(id => id === word.id).length}</button>
       {leader && <button className="primary" disabled={disabled || !!room.selected || action.pending} onClick={() => action.run('choose',{word: word.id})}>확정</button>}</div>
@@ -229,7 +225,7 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
   }
   return <Panel title={host ? '우리 조 출제 차례' : '우리 조 추리 차례'}>
     {!closed && !admin && <p className="muted">{leader ? (host ? '팀의 제안을 보고 공개할 힌트를 선택하세요.' : '팀의 제안을 보고 최종 답을 제출하세요.') : (host ? '정답에 가까운 힌트 단어를 조장에게 제안하세요.' : '공개 힌트를 보고 떠오른 답을 조장에게 제안하세요.')}</p>}
-    {host && room?.selected && <p>우리 조 정답 <strong>{room.selected.ko}</strong> <span className="muted">{room.selected.en}</span></p>}
+    {host && room?.selected && <p>우리 조 정답 <strong>{room.selected.ko.replace(/\s+/gu, '')}</strong></p>}
     {feedback && <p className={feedback.correct ? 'online' : 'notice'}>{feedback.correct ? '정답입니다' : '오답입니다'} · {feedback.points > 0 ? '+' : ''}{feedback.points}점</p>}
     {!closed && <form onSubmit={e => submit(e, leader ? host ? 'hint' : 'guess' : 'suggest')} className="row">
       <label className="grow">{kind} 단어<input required maxLength={80} value={word} onChange={e => setWord(e.target.value)}/></label>

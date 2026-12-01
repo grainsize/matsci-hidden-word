@@ -13,8 +13,8 @@ test('registered Korean, English and acronym aliases resolve to one concept', ()
 
 test('candidate allocation gives all teams six unique items at comparable difficulty', () => {
   assert.equal(vocabulary(seed).filter(word => word.eligible).length, 180);
-  const examples = require('../src/training-data.json');
-  const exampleIds = new Set(examples.names.map(name => concept(name, seed).key));
+  const examples = require('./practice-examples.json');
+  const exampleIds = new Set(examples.map(name => concept(name, seed).key));
   assert(!seed.some(word => word.eligible && exampleIds.has(word.id)));
   const output = candidates(seed, [], [1, 2, 3], 'dislocation');
   assert(output.every(team => team.length === 6));
@@ -64,13 +64,13 @@ test('calibration is symmetric and reserves 100 for equivalent concepts', () => 
   assert.equal(calculate([0.88,0.47], [1,0]), calculate([1,0], [0.88,0.47]));
 });
 
-test('95% and the tenth hint close hints while leaving guesses open', () => {
+test('85% and the tenth hint close hints while leaving guesses open', () => {
   const round = startRound(1, 'round', defaults, 0);
-  addHint(round, defaults, 'near', 95);
+  addHint(round, defaults, 'near', 85);
   assert(round.hintClosed);
   assert(!round.closed);
   const another = startRound(1, 'next', defaults, 0);
-  for (let i=0;i<9;i++) addHint(another,defaults,`hint ${i}`,94.9);
+  for (let i=0;i<9;i++) addHint(another,defaults,`hint ${i}`,84.9);
   assert(!another.hintClosed);
   addHint(another,defaults,'hint 10',20);
   assert(another.hintClosed);

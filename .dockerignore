@@ -9,3 +9,4 @@ functions/*.test.cjs
 !functions/answer-pool.txt
 !scripts/
 !scripts/fetch-model.sh
+!functions/practice-examples.json

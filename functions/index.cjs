@@ -161,6 +161,20 @@ async function command(req) {
   if (!uid) reject('인증이 필요합니다.', 'unauthenticated');
   const p = req.data || {};
   const {action, id} = p;
+  if (action === 'personalPractice') {
+    const korean = value => {
+      const word = short(value, 40).replace(/\s+/gu, '');
+      if (!/^[가-힣]+$/u.test(word)) reject('단어는 한글로 입력해 주세요.', 'invalid-argument');
+      return concept(word, seed);
+    };
+    const base = korean(p.base);
+    const compare = korean(p.word);
+    await limit('personal-practice', uid, 10000, 3);
+    const activeRounds = await db.collection('sessions').where('autoCloseAt', '>', Date.now()).get();
+    if (activeRounds.docs.some(snapshot => snapshot.data().stage === 4))
+      reject('실전 라운드 중에는 개인 연습이 잠시 중지됩니다.');
+    return {score: await similarity(db, base, compare)};
+  }
   if (action === 'demoAdmin') {
     if (!local) reject('로컬 에뮬레이터 전용입니다.', 'permission-denied');
     await getAuth().setCustomUserClaims(uid, {admin: true});

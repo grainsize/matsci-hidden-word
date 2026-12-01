@@ -21,6 +21,18 @@ const seed = fs.readFileSync(path.join(__dirname, 'vocabulary.txt'), 'utf8').tri
     return result;
   }, {field: '', words: []}).words;
 
+// Keep previously displayed practice concepts out of live games as well.
+const practiceNames = [...require('./practice-examples.json'),
+  '전위', '슬립', '확산', '공공', '결정립계'];
+const practiceLabels = new Set(practiceNames.map(normalize));
+for (const word of seed) {
+  const aliases = labels(word).map(normalize);
+  if (aliases.some(label => practiceLabels.has(label))) {
+    aliases.forEach(label => practiceLabels.add(label));
+  }
+}
+const isPracticeWord = word => labels(word).some(label => practiceLabels.has(normalize(label)));
+
 function vocabulary(input) {
   if (!Array.isArray(input) || input.length > 700) throw new Error('용어는 배열로 최대 700개까지 등록할 수 있습니다.');
   const ids = new Set();
@@ -61,7 +73,7 @@ const teamCount = 10;
 
 function candidates(words, fields, levels, excluded) {
   const total = candidatesPerTeam * teamCount;
-  const pool = words.filter(w => w.eligible && (!fields.length || fields.includes(w.field))
+  const pool = words.filter(w => w.eligible && !isPracticeWord(w) && (!fields.length || fields.includes(w.field))
     && levels.includes(w.difficulty) && w.id !== excluded);
   if (pool.length < total) throw new Error(`선택한 분야와 난이도에 출제 가능 용어가 ${total}개 이상 필요합니다.`);
   const {randomInt} = require('node:crypto');

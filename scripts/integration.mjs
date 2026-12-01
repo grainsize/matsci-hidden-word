@@ -68,6 +68,9 @@ const joined = await Promise.allSettled(students.map(async student => {
 const failed = joined.filter(result => result.status === 'rejected')
 assert.equal(failed.length,0,failed.slice(0,4).map(entry=>entry.reason.message).join('\n'))
 console.log(`${10 + students.length} students joined, extra burst completed in ${Date.now()-start} ms`)
+const personal = await callStudent(await user(),'personalPractice',{base:'나선 전위',word:'칼날전위'})
+assert(Number.isFinite(personal.score) && personal.score > 0 && personal.score < 100)
+assert.equal((await publicState()).stage, 0)
 assert.equal((await room('1',leaders['1'].idToken)).roster.filter(student=>student.uid).length,process.env.MATSCI_SKIP_LOAD ? 1 : 7)
 await read(`${publicPath}/teams/2`, leaders['1'].idToken, false)
 await read(`${publicPath}/teams`, leaders['1'].idToken, false)
@@ -115,6 +118,7 @@ await admin('stage',{stage:4,hostTeams:['1','1','2']},'FAILED_PRECONDITION')
 const hosts = ['3', '6', '1']
 await admin('stage',{stage:4,hostTeams:hosts})
 assert.equal((await publicState()).totalRounds,3)
+await callStudent(leaders['5'],'personalPractice',{base:'나선전위',word:'칼날전위'},'FAILED_PRECONDITION')
 await callStudent(leaders['5'],'practice',{base:'전위',word:'슬립'},'PERMISSION_DENIED')
 for (let number=1;number<=3;number++) {
   const host = hosts[number-1]
