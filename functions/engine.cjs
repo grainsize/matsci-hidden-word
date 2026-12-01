@@ -7,6 +7,9 @@ let pipeline;
 const pending = new Map();
 // Metallurgical relationships reviewed independently of embedding scores.
 const reviewedScores = new Map([
+  ['grain-refinement:strength', 78],
+  ['grain-refinement:yield-strength', 88],
+  ['grain-refinement:hall-petch-relation', 92],
   ['precipitated-phase:precipitation', 90],
   ['precipitate:precipitation', 90],
   ['precipitate:precipitated-phase', 94]

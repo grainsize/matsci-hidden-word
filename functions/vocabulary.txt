@@ -59,6 +59,7 @@
 푸아송비|Poisson ratio|포아송비,Poisson's ratio|단축 탄성변형에서 가로 변형률을 축 방향 변형률로 나눈 값의 음수|2
 탄성변형|Elastic deformation||하중을 제거하면 회복되는 변형|1
 소성변형|Plastic deformation||하중을 제거한 후에도 남는 비가역 변형|1
+강도|Strength||재료가 외부 하중으로 인한 소성변형이나 파괴에 저항하는 능력으로 항복강도와 인장강도 등의 지표로 나타낸다|1|항복강도,인장강도
 항복강도|Yield strength||재료의 영구 변형이 시작되는 기준 응력|1
 인장강도|Ultimate tensile strength|UTS|인장시험의 공칭응력 최대값|1
 연신율|Elongation at break||파단 후 표점 거리 증가분을 최초 표점 거리로 나눈 비|1
@@ -104,7 +105,7 @@
 # 강화기구
 고용강화|Solid solution strengthening||고용 용질이 만드는 국부 변형장이 전위 이동을 저지하여 강도를 높이는 기구|2
 석출강화|Precipitation strengthening||미세 석출물이 전위 이동을 방해해 강도를 높이는 기구|2|시효경화,석출물,오로완 기구
-결정립 미세화|Grain refinement||평균 결정립 크기를 작게 만드는 조직 제어 과정|2
+결정립 미세화|Grain refinement||평균 결정립 크기를 줄이는 조직 제어 과정으로, 일반적인 결정립 크기 범위에서는 결정립계가 전위 이동을 막아 항복강도를 높인다|2|홀페치 관계,항복강도
 홀페치 관계|Hall Petch relation|홀-페치 관계|항복강도가 결정립 크기의 역제곱근에 비례해 증가하는 관계|3
 오로완 기구|Orowan mechanism||비전단성 입자를 지나는 전위가 휘어져 입자 주변에 고리를 남기는 기구|3
 석출물 전단|Precipitate shearing||활주 전위가 장애물인 석출물을 가르며 통과하는 과정|3

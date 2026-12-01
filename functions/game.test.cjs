@@ -74,6 +74,15 @@ test('precipitation and its products score highly without becoming equivalent', 
   assert.notEqual(concept('석출', seed).key, concept('석출상', seed).key);
 });
 
+test('grain refinement is related to strength, especially yield strength', async () => {
+  const score = (a, b) => similarity(null, concept(a, seed), concept(b, seed));
+  assert.equal(await score('결정립미세화', '강도'), 78);
+  assert.equal(await score('Strength', '결정립 미세화'), 78);
+  assert.equal(await score('결정립미세화', '항복강도'), 88);
+  assert.equal(await score('결정립미세화', '홀페치 관계'), 92);
+  assert.equal(await score('결정립미세화', 'Grain refinement'), 100);
+});
+
 test('85% and the tenth hint close hints while leaving guesses open', () => {
   const round = startRound(1, 'round', defaults, 0);
   addHint(round, defaults, 'near', 85);
