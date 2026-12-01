@@ -11,6 +11,14 @@ test('registered Korean, English and acronym aliases resolve to one concept', ()
   assert.equal(concept('Quantum dot', seed).key, concept(' QUANTUM  DOT ', seed).key);
 });
 
+test('stacking fault translations and transliterations are equivalent', async () => {
+  const answer = concept('적층결함', seed);
+  for (const name of ['stacking fault', '스태킹폴트', '스태킹 폴트', '스택킹폴트']) {
+    assert.equal(await similarity(null, answer, concept(name, seed)), 100);
+  }
+  assert.notEqual(answer.key, concept('적층결함에너지', seed).key);
+});
+
 test('candidate allocation gives all teams four unique items at comparable difficulty', () => {
   assert.equal(vocabulary(seed).filter(word => word.eligible).length, 120);
   const examples = require('./practice-examples.json');
