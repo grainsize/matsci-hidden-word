@@ -110,9 +110,14 @@ async function limit(scope, key, interval, count = 1) {
   });
 }
 
-function readRoster(input) {
+const studentNumber = value => typeof value === 'string' ? value.normalize('NFKC').trim() : '';
+const validStudentNumber = value => /^[0-9]{8}$/u.test(value);
+const hasStudentNumbers = members => !!members?.length && members.every(member => typeof member.studentNumberHash === 'string');
+
+function readRoster(input, demo = false) {
   if (!Array.isArray(input?.groups) || input.groups.length !== 10) reject('groups에 10개 조가 필요합니다.');
   const seen = new Set();
+  const numbers = new Set();
   return input.groups.flatMap((group, index) => {
     if (!Array.isArray(group) || group.length < 1 || group.length > 12) reject('각 조에 1~12명을 등록하세요.');
     return group.map(item => {
@@ -120,7 +125,12 @@ function readRoster(input) {
       const key = normalize(name);
       if (seen.has(key)) reject('같은 이름이 두 번 등록되어 있습니다.');
       seen.add(key);
-      return {id: randomUUID(), name, key, team: String(index + 1)};
+      const student = {id: randomUUID(), name, key, team: String(index + 1)};
+      if (demo) return student;
+      const number = studentNumber(item?.studentNumber);
+      if (!validStudentNumber(number) || numbers.has(number)) reject('모든 학생에게 서로 다른 8자리 학번이 필요합니다.');
+      numbers.add(number);
+      return {...student, studentNumberHash: digest(`${student.id}:${number}`)};
     });
   });
 }
@@ -137,11 +147,22 @@ async function existingClass(preferred) {
   return session ? {id: session.id, stage: session.data().stage} : null;
 }
 
-function localRosterPath() {
+function readLocalRoster() {
   const downloads = process.env.MATSCI_MAC_DOWNLOADS_ROSTER;
   if (!downloads || local) return null;
-  return [join(__dirname, '../.firebase/materials_teams.json'), downloads]
-    .find(file => existsSync(file)) || null;
+  for (const file of [downloads, join(__dirname, '../.firebase/materials_teams.json')]) {
+    if (!existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (parsed?.groups?.length === 10 && Array.isArray(parsed.groups) &&
+          parsed.groups.every(group => Array.isArray(group) && group.length &&
+            group.every(item => validStudentNumber(studentNumber(item?.studentNumber)))))
+        return parsed;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 async function create(req) {
@@ -153,18 +174,14 @@ async function create(req) {
       team === '1' && index === 0 ? demoName : `테스트 ${team}-${index + 1}`))} : req.data.roster;
   if (local && !demo) reject('로컬 테스트 환경에서는 가상 학생만 사용할 수 있습니다.');
   const source = !demo && req.data.reuseRoster === true ? await existingClass(req.data.preferred) : null;
-  if (!demo && req.data.reuseRoster === true && !source) {
-    const file = localRosterPath();
-    if (!file) reject('맥의 다운로드 폴더에 materials_teams.json을 저장한 뒤 다시 시도하세요.');
-    try {
-      groupFile = JSON.parse(readFileSync(file, 'utf8'));
-    } catch {
-      reject('맥에 저장된 수업 명단 파일을 읽을 수 없습니다.');
-    }
-  }
   const previous = source ? (await references(source.id).roster.get()).data()?.members : null;
-  if (source && !previous?.length) reject('실전 명단을 불러오지 못했습니다.');
-  const roster = source ? previous.map(({id, name, key, team}) => ({id, name, key, team})) : readRoster(groupFile);
+  const reuse = hasStudentNumbers(previous);
+  if (!demo && req.data.reuseRoster === true && !reuse) {
+    groupFile = readLocalRoster();
+    if (!groupFile) reject('학번이 포함된 materials_teams.json을 맥의 다운로드 폴더에 저장한 뒤 다시 시도하세요.');
+  }
+  const roster = reuse ? previous.map(({id, name, key, team, studentNumberHash}) =>
+    ({id, name, key, team, studentNumberHash})) : readRoster(groupFile, demo);
   const id = randomBytes(8).toString('hex');
   const r = references(id);
   const settings = {rules: {...defaults}, selected: {}, leaders: {}, archive: [], engine: version};
@@ -235,7 +252,9 @@ async function command(req) {
   if (action === 'existingClass') {
     adminOnly(req);
     const session = local ? null : await existingClass(p.preferred);
-    return {session, localRoster: !session && !!localRosterPath()};
+    const roster = session ? (await references(session.id).roster.get()).data()?.members : null;
+    const ready = hasStudentNumbers(roster);
+    return {session: ready ? session : null, localRoster: !ready && !!readLocalRoster()};
   }
   if (action === 'create') return create(req);
   if (!validId(id)) reject('세션 주소를 확인하세요.', 'invalid-argument');
@@ -360,7 +379,10 @@ async function command(req) {
       const student = member
         ? roster.members.find(entry => entry.id === member.id)
         : action === 'join' && roster.members.find(entry => entry.key === normalize(short(p.name, 40)));
-      if (!student || state.stage === 5 && !member) reject('명단에 등록된 이름을 확인하세요.', 'permission-denied');
+      const number = studentNumber(p.studentNumber);
+      if (!student || !member && (state.stage === 5 || !state.demo &&
+        (!validStudentNumber(number) || student.studentNumberHash !== digest(`${student.id}:${number}`))))
+        reject('명단에 등록된 이름과 학번을 확인하세요.', 'permission-denied');
       const room = (await tx.get(r.team(student.team))).data();
       const profile = room.roster.find(entry => entry.id === student.id);
       if (!member) {

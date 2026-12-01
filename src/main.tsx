@@ -254,6 +254,7 @@ function EntryHero() {
 
 function Join({id, demo}: {id: string; demo: boolean}) {
   const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
+  const [studentNumber, setStudentNumber] = useState('')
   const action = useAction(id)
   async function join(e: FormEvent) {
     e.preventDefault()
@@ -261,11 +262,12 @@ function Join({id, demo}: {id: string; demo: boolean}) {
       try { await signInAnonymously(auth) }
       catch (error) { action.setError(optionalMessage(error)); return }
     }
-    await action.run('join', {name})
+    await action.run('join', {name, studentNumber})
   }
   return <Panel title="학생 로그인" className="entry-panel"><form className="formgrid" onSubmit={join}>
     <label>이름<input autoComplete="off" placeholder={demo ? '등록한 연습 이름 또는 테스트 이름' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
-    <button className="primary" disabled={action.pending || !name.trim()}>로그인</button>
+    {!demo && <label>학번<input inputMode="numeric" pattern="[0-9]{8}" autoComplete="off" placeholder="8자리 학번" required maxLength={8} value={studentNumber} onChange={e=>setStudentNumber(e.target.value)}/></label>}
+    <button className="primary" disabled={action.pending || !name.trim() || !demo && !/^[0-9]{8}$/.test(studentNumber)}>로그인</button>
   </form><Notice message={action.error}/>
   {demo && <p className="muted">교수자가 등록한 연습 이름으로 입장할 수 있습니다. 기본 테스트 이름은 ‘테스트 3-1’처럼 조 번호와 조원 번호를 붙여 입력합니다.</p>}
   </Panel>
@@ -398,8 +400,8 @@ function AdminHome({id}: {id: string}) {
       {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
       {lookupError && <Notice message={lookupError}/>}
       {knownClass === null && (localRoster
-        ? <p>맥에 저장된 수업 명단으로 대기실을 엽니다.</p>
-        : <p>이 맥의 다운로드 폴더에 첨부된 materials_teams.json을 저장한 뒤 새로고침하세요.</p>)}
+        ? <p>맥에 저장된 학번 포함 명단으로 새 대기실을 엽니다.</p>
+        : <p>학번이 포함된 materials_teams.json을 이 맥의 다운로드 폴더에 저장한 뒤 새로고침하세요.</p>)}
       {knownClass !== undefined && <details open={knownClass === null && !localRoster || undefined}>
         <summary>{knownClass ? '새 명단으로 수업 만들기' : '첫 실전 명단 등록'}</summary>
         <div className="formgrid">
