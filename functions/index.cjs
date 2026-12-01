@@ -25,6 +25,7 @@ if (credentialJson) {
   initializeApp();
 }
 const db = getFirestore();
+const entryRef = db.collection('_site').doc('studentEntry');
 const local = process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-matsci';
 const options = {region: 'asia-northeast3', memory: '1GiB', timeoutSeconds: 120, maxInstances: 4, concurrency: 12};
 const reject = (message, code = 'failed-precondition') => { throw new HttpsError(code, message); };
@@ -137,6 +138,7 @@ async function create(req) {
   const settings = {rules: {...defaults, codes: !demo}, selected: {}, leaders: {}, archive: [], engine: version};
   const batch = db.batch();
   batch.create(r.session, fresh(Date.now() + 1000 * defaults.stageSeconds[0], demo));
+  if (!demo) batch.set(entryRef, {id});
   batch.create(r.control, settings);
   batch.create(r.roster, {members: roster.map(({code, ...student}) => ({...student, codeHash: digest(code)}))});
   for (const team of teams) batch.create(r.team(team), teamView(settings, roster, team));
@@ -173,6 +175,11 @@ function settingsFrom(input) {
 
 async function command(req) {
   if (req.data?.action === 'clock') return {time: Date.now()};
+  if (req.data?.action === 'studentEntry') {
+    const id = (await entryRef.get()).data()?.id;
+    const state = validId(id) ? (await references(id).session.get()).data() : undefined;
+    return {id: state && state.stage < 5 ? id : null};
+  }
   const uid = req.auth?.uid;
   if (!uid) reject('인증이 필요합니다.', 'unauthenticated');
   const p = req.data || {};
@@ -266,17 +273,17 @@ async function command(req) {
   if (['hint', 'practice'].includes(action)) {
     const [state, settings, live, member, dictionary] =
       (await db.getAll(r.session, r.control, r.live, r.member(uid), r.vocab)).map(data);
-    if (!state || !settings || state.paused || now >= state.deadline) reject('현재 스테이지의 시간이 종료되었습니다.');
+    if (!state || !settings || state.paused || (state.stage !== 0 || action !== 'practice') && now >= state.deadline) reject('현재 스테이지의 시간이 종료되었습니다.');
     if (settings.engine !== version) reject('세션 생성 시점의 유사도 엔진이 필요합니다. 교수자에게 문의하세요.');
     const words = dictionary?.words || seed;
     if (action === 'practice') {
-      if (!member || ![1, 2].includes(state.stage)) reject('자유 연습과 모의 게임에서만 사용할 수 있습니다.', 'permission-denied');
+      if (!member || ![0, 1, 2].includes(state.stage)) reject('실전 준비 전까지만 개인 연습을 할 수 있습니다.', 'permission-denied');
       const base = concept(short(p.base), words);
       const compare = concept(short(p.word), words);
       await limit('similarity-' + action, uid, 2500);
       const score = await similarity(db, base, compare);
       const [latest, access] = (await db.getAll(r.session, r.member(uid))).map(data);
-      if (!access || latest?.stage !== state.stage || latest.paused || Date.now() >= latest.deadline)
+      if (!access || latest?.stage !== state.stage || latest.paused || latest.stage !== 0 && Date.now() >= latest.deadline)
         reject('자유 연습이 종료되었습니다.');
       return {score};
     }
@@ -294,7 +301,7 @@ async function command(req) {
     computed = {key: round.key, attempt: round.attempt, identity: hint.key, score: await similarity(db, answer, hint)};
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','ping','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -313,6 +320,11 @@ async function command(req) {
       tx.set(r.live, setupRound(state, config, number, answer, time));
       tx.set(r.session, state);
     };
+    if (action === 'publishEntry') {
+      if (state.stage === 5) reject('이미 종료된 세션입니다.');
+      tx.set(entryRef, {id});
+      return {ok: true};
+    }
     if (action === 'join' || action === 'ping') {
       const student = member
         ? roster.members.find(entry => entry.id === member.id)

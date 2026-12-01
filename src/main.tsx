@@ -372,15 +372,15 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
   }, [id, member?.id])
   if (!member || !user) return <><Join id={id} demo={state.demo}/><RulesGuide/><a className="button" href={href("practice", "")}>입장 전에 연습하기</a></>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
-  const disabled = state.paused || now >= state.deadline
+  const disabled = state.paused || state.stage !== 0 && now >= state.deadline
   if (state.stage === 5) return <Result id={id} state={state} display={false}/>
   return <div className="columns">
     <div className="stack">
       {state.stage === 2 ? <div className="arena-title"><h1>모의 게임</h1><Timer state={{...state, round: null}} now={now}/></div>
         : <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>}
       <RulesGuide expanded={state.stage === 0}/>
-      {state.stage === 0 && <Panel title="게임 시작 대기"><p>교수자가 자유 연습을 시작하면 화면이 자동으로 전환됩니다.</p></Panel>}
-      {(state.stage === 1 || state.stage === 2) && <Practice key={state.stage} id={id} uid={user.uid} disabled={disabled} mock={state.stage === 2}/>}
+      {state.stage === 0 && <Panel title="입장 완료"><p>지금 개인 연습을 시작할 수 있습니다. 교수자가 수업을 진행하면 같은 화면이 자동으로 바뀝니다.</p></Panel>}
+      {state.stage <= 2 && <Practice key={state.stage === 2 ? 2 : 1} id={id} uid={user.uid} disabled={disabled} mock={state.stage === 2}/>}
       {state.stage === 2 && <ScoreTutorial/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
       {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
@@ -388,7 +388,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
         <DictionaryRule active={!!state.round && !state.round.closed} leader={room.leader === user.uid}/>
         <Dictionary key={room.leader === user.uid ? 'leader' : 'member'} initiallyOpen={room.leader !== user.uid}/>
       </>}
-      {state.stage === 2 && <Dictionary tutorial/>}
+      {state.stage <= 2 && <Dictionary tutorial/>}
       <Notice message={action.error}/>
     </div><aside className="stack"><Lobby member={member} room={room} user={user} now={now}/>
       {state.stage === 4 && <><Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>
@@ -473,7 +473,9 @@ function AdminHome({id}: {id: string}) {
 }
 const saveCodes = (codes: Code[]) => download('개인-입장-코드.csv', csv([['이름','조','개인 코드'], ...codes.map(c => [c.name,c.team,c.code])]), 'text/csv;charset=utf-8')
 
-function Shares({id}: {id: string}) {
+function Shares({id, open}: {id: string; open: boolean}) {
+  const entry = useAction(id)
+  const [published, setPublished] = useState(false)
   const student = new URL(href('',id), macAdmin ? publicGameUrl : location.href).href
   const [qr, setQr] = useState('')
   useEffect(() => { void QRCode.toDataURL(student, {width: 320, margin: 2}).then(setQr) }, [student])
@@ -482,6 +484,11 @@ function Shares({id}: {id: string}) {
     <div className="stack"><a href={student} target="_blank" rel="noreferrer">학생 입장 화면</a>
       <a href={macAdmin ? new URL(href('display',id), publicGameUrl).href : href('display',id)} target="_blank" rel="noreferrer">프로젝터 화면</a>
       {qr && <a href={qr} download="matsci-qr.png">QR 코드 다운로드</a>}
+      {open && <button type="button" disabled={entry.pending} onClick={async()=>{
+        if (await entry.run('publishEntry')) setPublished(true)
+      }}>학생 기본 주소에 이 세션 연결</button>}
+      {published && <p role="status">이 세션은 학생 기본 주소에서 바로 입장할 수 있습니다.</p>}
+      <Notice message={entry.error}/>
       {location.hostname !== 'localhost' && !emulated && <p className="share-url">{student}</p>}
       {emulated && <p className="muted">이 링크는 실행 중인 로컬 환경에서 사용합니다.</p>}
     </div>
@@ -628,7 +635,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
           {m.uid && <div className="row"><button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button><button disabled={action.pending} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div>}</li>)}</ul></details>
     })}</div></Panel>
   </div><aside className="stack">
-    <Shares id={id}/>
+    <Shares id={id} open={state.stage < 5}/>
     {state.demo && <Panel title="테스트 조 전환">
       <p className="muted">조를 열고 미리 입력된 가상 학생 이름으로 참가하세요.</p>
       <div className="row">{teams.map(team=><a className="button" key={team} target="_blank" rel="noreferrer" href={`${href('',id)}&test=${team}`}>{teamLabel(team)}</a>)}</div>
@@ -658,7 +665,26 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
 }
 
 function App() {
-  const {mode,id} = useRoute()
+  const {mode,id: explicitId} = useRoute()
+  const [entryId, setEntryId] = useState('')
+  const [entryStatus, setEntryStatus] = useState<'loading'|'ready'|'error'>('loading')
+  const [entryAttempt, setEntryAttempt] = useState(0)
+  const needsEntry = !mode && !explicitId
+  const id = explicitId || (needsEntry ? entryId : '')
+  useEffect(() => {
+    if (!configured || !needsEntry || entryId) return
+    let cancelled = false
+    const update = () => {
+      void invoke<{id: string | null}>('studentEntry').then(result => {
+        if (cancelled) return
+        setEntryId(result.id || '')
+        setEntryStatus('ready')
+      }).catch(() => {if (!cancelled) setEntryStatus('error')})
+    }
+    update()
+    const timer = setInterval(update, 20000)
+    return () => {cancelled = true; clearInterval(timer)}
+  }, [needsEntry, entryId, entryAttempt])
   const [identity, setIdentity] = useState<{user: User | null; admin: boolean}>()
   const [session, setSession] = useState('')
   const [clockOffset, setClockOffset] = useState(0)
@@ -693,6 +719,17 @@ function App() {
   else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
   else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'admin') content = <AdminHome id={id}/>
+  else if (!id && !mode) content = <>
+    <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
+    <Panel title="학생 입장" className="entry-panel">
+      <p role="status">{entryStatus === 'loading' ? '수업을 확인하는 중입니다.'
+        : entryStatus === 'error' ? '수업 서버에 연결하지 못했습니다.'
+        : '현재 열려 있는 수업이 없습니다. 교수자가 제공한 링크나 QR 코드로 입장할 수도 있습니다.'}</p>
+      {entryStatus !== 'loading' && <button type="button" onClick={()=>{setEntryStatus('loading');setEntryAttempt(previous=>previous+1)}}>입장 다시 확인</button>}
+      <a className="button" href={href('practice','')}>개인 연습</a>
+    </Panel>
+    <RulesGuide/>
+  </>
   else if (!id) content = <><div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
     <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'} className="entry-panel">
       <form className="formgrid" onSubmit={e=>{e.preventDefault();location.hash=href(mode,session.trim())}}>
@@ -711,7 +748,7 @@ function App() {
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
         {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('practice','')}>개인 연습</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
+          : <><a href={href('',id)}>학생 입장</a><a href={href('practice','')}>개인 연습</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
       </nav></header>
     <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
