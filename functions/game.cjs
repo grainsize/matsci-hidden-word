@@ -1,10 +1,9 @@
 const teams = Array.from({length: 10}, (_, i) => String(i + 1));
-const roundCount = 3;
+const roundCount = teams.length;
 const guessAttempts = 3;
 const correctPoints = [3, 2, 1];
 const defaultPhaseSeconds = 120;
 const defaultRoundSeconds = defaultPhaseSeconds * (guessAttempts + 1);
-const defaultHosts = teams.slice(0, roundCount);
 const defaults = {
   stageSeconds: [180, 300, 180, 120, defaultRoundSeconds * roundCount, 120],
   roundSeconds: defaultRoundSeconds,
@@ -38,7 +37,6 @@ function startRound(number, key, rules, now, host = String(number), timedAttempt
 }
 
 const phaseLength = rules => Math.ceil(rules.roundSeconds * 1000 / (guessAttempts + 1));
-const hostMultiplier = number => number === 2 ? 2 : 1;
 
 function startGuessing(state, rules, now) {
   const round = state.round;
@@ -60,14 +58,14 @@ function resolveAttempt(state, history, rules, now, forceEnd = false) {
   const round = state.round;
   const guesses = history.guesses.filter(guess => guess.attempt === round.attempt);
   for (const guess of guesses) {
-    guess.points = guess.correct ? (correctPoints[round.number - 1] ?? 1) : 0;
+    guess.points = guess.correct ? correctPoints[round.attempt - 1] : 0;
     const score = state.scores[guess.team];
     score.points += guess.points;
     score[guess.correct ? 'correct' : 'wrong']++;
     if (guess.correct) round.solved.push(guess.team);
   }
   if (!round.solved.length && !forceEnd && round.hints.length >= Math.max(1, rules.minHints)) {
-    const points = round.attempt * hostMultiplier(round.number);
+    const points = round.attempt;
     round.hostPoints += points;
     state.scores[round.host].points += points;
   }
@@ -110,4 +108,4 @@ function closeRound(state, privateRound, rules) {
   else round.trial = privateRound.trial;
 }
 
-module.exports = {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt};
+module.exports = {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt};

@@ -11,7 +11,8 @@ import './style.css'
 import practiceExamples from '../functions/practice-examples.json'
 
 const stages = ['대기실', '개인 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
-const mainRoundCount = 3
+const mainRoundCount = 10
+const gameTitle = (state: State) => state.stage === 4 && state.gameMode === 'practice' ? '연습 게임' : stages[state.stage]
 const defaultHintThreshold = 70
 const teams = Array.from({length: 10}, (_, i) => String(i + 1))
 const teamLabel = (id: string) => `${id}조`
@@ -107,20 +108,21 @@ function Ranked({scores, mine, solved = []}: {scores: Scores; mine?: string; sol
 function Arena({state, now, answer, display = false, showRanking = true}: {state: State; now: number; answer?: string; display?: boolean; showRanking?: boolean}) {
   const r = state.round
   return <>
-    <div className="arena-title"><div><p className="kicker">{r?.number ? `ROUND ${String(r.number).padStart(2,'0')} / ${state.totalRounds ?? 10}` : `STAGE ${String(state.stage).padStart(2, '0')}`}</p>
-      <h1>{stages[state.stage]}</h1>
+    <div className="arena-title"><div><p className="kicker">{r?.number ? `출제 순서 ${String(r.number).padStart(2,'0')} / ${state.totalRounds ?? 10}` : `STAGE ${String(state.stage).padStart(2, '0')}`}</p>
+      <h1>{gameTitle(state)}</h1>
       {r && <p className="muted">{r.number ? `${teamLabel(r.host)} 출제` : '교수자 출제'}</p>}</div><Timer state={state} now={now}/></div>
     {r && <Panel title={r.closed && r.solved.length > 0 && !display ? '공개 정답' : '숨겨진 단어'}>
       <div className="secret" aria-label={r.closed ? undefined : '숨겨진 단어'}>{r.closed && !r.solved.length ? '맞힌 조가 없어 정답을 공개하지 않습니다.' : r.closed && !display ? answer || '정답을 불러오는 중…' : '？ ？ ？ ？'}</div>
       {r.phase && !r.closed && <div className="phase-panel" data-phase={r.phase}>
         <div className="between"><strong>{r.phase === 'hint' ? '힌트 제시' : '정답 추리'}</strong>
-          {r.number > 0 && <span className="tag">정답 {Math.max(1, 4 - r.number)}점</span>}</div>
+          {r.number > 0 && <span className="tag">정답 {4 - (r.attempt ?? 1)}점</span>}</div>
         <ol className="phase-steps" aria-label="추리 차수">{[1,2,3].map(attempt=>
           <li key={attempt} aria-current={attempt === r.attempt ? 'step' : undefined}>{attempt}차</li>)}</ol>
         <p>{r.phase === 'hint' ? `유사도 ${r.threshold ?? 85}% 이상, 제한 시간 종료 또는 힌트 한도 도달 시 추리 시작` : '각 조는 한 번 제출할 수 있습니다.'}</p>
       </div>}
       <div className="between"><h3>공개 힌트</h3><span className="tag">{r.hints.length - (r.hintStart ?? 0)} / {r.limit}</span></div>
       {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry} threshold={r.threshold ?? 85}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
+      {r.automaticHint && <div className="phase-panel" role="status"><strong>자동 힌트</strong><p>{r.automaticHint}</p></div>}
       {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 조장 기기 한 대로 이번 차수의 답을 제출하세요.</p>}
       {r.solved.length > 0 && <p className="status-callout" role="status">제출한 답 중에 정답이 있습니다. · {r.solved.length}개 조 정답</p>}
       {!!r.gains && !display && <p className="muted">{teams.map(team => `${teamLabel(team)} ${r.gains?.[team] ?? 0}점`).join(' · ')}</p>}
@@ -144,7 +146,7 @@ function SimilarityGuide() {
     <p>유사도는 숨겨진 정답과 공개 힌트가 얼마나 관련 있는지를 나타내는 게임 점수입니다. 같은 단어쌍은 입력 순서를 바꿔도 같은 점수가 나옵니다.</p>
     <ol className="guide-steps">
       <li><strong>같은 개념 · 100%</strong><span>띄어쓰기와 대소문자 차이를 정리하고 용어집의 한글명, 영어명, 약어, 음역을 비교합니다. 예를 들어 적층결함과 stacking fault, 스태킹폴트는 같은 개념입니다. 정답과 같은 개념은 힌트로 제출할 수 없습니다.</span></li>
-      <li><strong>상위 범주와 측정량</strong><span>등록된 상위 범주는 한 단계 위 79%, 두 단계 위 68%, 세 단계 위 60%입니다. 예를 들어 적층결함의 바로 위 범주는 면결함이고, 그 위는 결함입니다. 등록 개념에 율·률·속도·계수·지수를 붙인 측정 용어는 보통 90%입니다. 개별 검토한 용어쌍은 별도의 점수가 적용됩니다.</span></li>
+      <li><strong>상위 범주와 측정량</strong><span>등록된 상위 범주는 한 단계 위 79%, 두 단계 위 68%, 세 단계 위 60%입니다. 예를 들어 적층결함의 바로 위 범주는 면결함이고, 그 위는 결함입니다. 등록 개념에 율·률·속도·계수·지수를 붙인 측정 용어는 보통 90%입니다. 실전 출제 후보 전 분야에서 검토한 공정·조직·물성·측정 관계에는 78%를 적용하고, 더 구체적인 관계는 별도의 점수를 적용합니다.</span></li>
       <li><strong>뜻과 관계 비교</strong><span>그 밖에는 언어 모델이 용어명과 사전 정의, 등록된 관련어를 읽고 두 표현을 숫자 벡터로 바꿉니다. 벡터의 방향이 가까울수록 모델 점수가 높아집니다. 직접 관련어로 등록된 쌍은 86~95%, 같은 개념군은 58~95% 범위로 보정합니다. 해당 관계가 확인되지 않은 단어쌍의 모델 점수는 최대 84.9%입니다.</span></li>
       <li><strong>게임 진행</strong><span>기본 기준 {defaultHintThreshold}% 이상이면 추리가 바로 열립니다. 제한 시간이 끝나거나 힌트 제출 한도에 도달해도 추리가 열립니다. 실전 답안은 출제 정답과 유사도가 65% 이상이면 인정됩니다. 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다. 맞힌 조가 있을 때 라운드 종료 후 정답이 공개됩니다.</span></li>
     </ol>
@@ -156,9 +158,9 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 제출 한도에 도달하거나 시간이 끝나도 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다. 힌트 제시와 각 추리 차수의 기본 시간은 각각 2분입니다.</span></li>
+      <li><strong>출제하기</strong><span>연습 게임은 1조부터 10조까지 한 문제씩 출제합니다. 본게임은 조 순서를 무작위로 정하고 전 조가 한 문제씩 출제합니다. 각 조는 후보 4개 중 본게임 정답을 확정합니다. 연습 게임에는 남은 후보에서 다른 단어가 배정됩니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 한도까지 모두 65% 미만이면 자동 힌트가 공개됩니다. 힌트 한도에 도달하거나 시간이 끝나면 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다. 힌트 제시와 각 추리 차수의 기본 시간은 각각 2분입니다.</span></li>
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
-      <li><strong>배점 확인하기</strong><span>정답을 맞힌 각 조는 1라운드 3점, 2라운드 2점, 3라운드 1점을 받습니다. 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적되며 2라운드에는 출제 조 보너스가 두 배입니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다.</span></li>
+      <li><strong>배점 확인하기</strong><span>정답을 맞힌 각 조는 1차 3점, 2차 2점, 3차 1점을 받습니다. 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 다음 조가 출제합니다.</span></li>
     </ol>
   </details><SimilarityGuide/></>
 }
@@ -210,7 +212,7 @@ function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; act
   </Panel>
 }
 
-function WordForm({round, action, room, uid, admin = false, disabled = false}: {round: Round; action: Action; room?: Room; uid?: string; admin?: boolean; disabled?: boolean}) {
+function WordForm({round, action, room, uid, practice = false, admin = false, disabled = false}: {round: Round; action: Action; room?: Room; uid?: string; practice?: boolean; admin?: boolean; disabled?: boolean}) {
   const [word, setWord] = useState('')
   const [feedback, setFeedback] = useState<{ correct: boolean; points: number }>()
   const host = admin || room?.team === round.host
@@ -222,6 +224,7 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
   const canType = !closed && !submitted && !waitingForHints && !singleDevice
   const proposals = room?.proposals?.round === round.key ? room.proposals.entries : []
   const kind = host ? '힌트' : '정답'
+  const ownAnswer = practice ? room?.practiceAnswer : room?.selected
   async function submit(event: FormEvent, type: string) {
     event.preventDefault()
     const result = await action.run<{correct?: boolean; points?: number}>(type, {word, round: round.key, attempt: round.attempt, requestId: crypto.randomUUID()})
@@ -231,7 +234,7 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
   }
   return <Panel title={host ? '우리 조 출제 차례' : '우리 조 추리 차례'}>
     {canType && !admin && <p className="muted">{leader ? (host ? '팀의 제안을 보고 공개할 힌트를 선택하세요.' : '팀의 제안을 보고 최종 답을 제출하세요.') : (host ? '정답에 가까운 힌트 단어를 조장에게 제안하세요.' : '공개 힌트를 보고 떠오른 답을 조장에게 제안하세요.')}</p>}
-    {host && room?.selected && <p>우리 조 정답 <strong>{room.selected.ko.replace(/\s+/gu, '')}</strong></p>}
+    {host && ownAnswer && <p>우리 조 정답 <strong>{ownAnswer.ko.replace(/\s+/gu, '')}</strong></p>}
     {feedback && <p className={feedback.correct ? 'online' : 'notice'}>{feedback.correct ? '정답입니다' : '오답입니다'} · {feedback.points > 0 ? '+' : ''}{feedback.points}점</p>}
     {canType && <form onSubmit={e => submit(e, leader ? host ? 'hint' : 'guess' : 'suggest')} className="row">
       <label className="grow">{kind} 단어<input required maxLength={80} value={word} onChange={e => setWord(e.target.value)}/></label>
@@ -348,7 +351,7 @@ function Student({id, user, state, now, defaultEntry}: {id: string; user: User |
       <RulesGuide expanded={state.stage === 0}/>
       {state.stage === 1 && <Practice id={id} uid={user.uid} disabled={disabled}/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
-      {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
+      {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} practice={state.gameMode === 'practice'} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
       {state.stage === 4 && <>
         <DictionaryRule active={!!state.round && !state.round.closed} leader={room.leader === user.uid}/>
         <Dictionary key={room.leader === user.uid ? 'leader' : 'member'} initiallyOpen={room.leader !== user.uid}/>
@@ -514,7 +517,7 @@ function Settings({rules, action, legacy}: {rules: Rules; action: Action; legacy
   const visibleControls = legacy ? controls : controls.slice(0, 4)
   return <details><summary>시간 · 배점 · 출제 범위</summary>
     <form className="formgrid" onSubmit={e=>{e.preventDefault(); void action.run('settings',{rules: {...edit,fields: fields.split(',').map(f=>f.trim()).filter(Boolean)}})}}>
-      {stages.map((stage,i)=>i===2 ? null : i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
+      {stages.map((stage,i)=>i===2 ? null : i===4 ? <p key={stage} className="muted">연습 게임과 본게임 각각 최대 {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       <p className="muted">힌트 제시와 각 추리 차수에 각각 {Math.ceil(edit.roundSeconds / 4)}초를 줍니다.</p>
       {visibleControls.map(([key,label])=><label key={key}>{label}<input type="number" min="0" required value={edit[key]} onChange={e=>setEdit({...edit,[key]:+e.target.value})}/></label>)}
       {legacy && edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
@@ -599,7 +602,6 @@ function ProjectedRoster({roster, readyTeams}: {roster: Member[]; readyTeams: st
 function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const control = useDoc<Control>(`sessions/${id}/private/control`)?.value
   const roster = useTeamRoster(id)
-  const [hostTeams, setHostTeams] = useState(teams.slice(0, mainRoundCount))
   const live = useDoc<Live>(`sessions/${id}/private/live`)?.value
   const action = useAction(id)
   const [group, setGroup] = useState('1')
@@ -638,33 +640,29 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const nextStage = state.stage === 1 || state.stage === 2 ? 3 : state.stage + 1
   const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === (state.totalRounds ?? 10))
     && (state.stage !== 3 || Object.keys(control.selected).length === 10)
+  const practiceComplete = state.stage === 4 && state.gameMode === 'practice' && canAdvance
   return <div className="columns"><div className="stack">
     <Panel title="게임 진행">
-      <ol className="stage-strip" aria-label="진행 단계">{[0,1,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 1 && state.stage === 2 ? 'step' : undefined}>{stages[index]}</li>)}</ol>
+      <ol className="stage-strip" aria-label="진행 단계">{[0,1,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 1 && state.stage === 2 ? 'step' : undefined}>{index === 4 ? state.stage === 4 ? gameTitle(state) : '연습 게임 · 본게임' : stages[index]}</li>)}</ol>
       <div className="row">
-        {canAdvance && <button className="primary" disabled={action.pending || state.stage === 3 && new Set(hostTeams).size !== mainRoundCount} onClick={()=>action.run('stage',{stage:nextStage,...(state.stage === 3 ? {hostTeams} : {})})}>{stages[nextStage]} 시작</button>}
+        {canAdvance && <button className="primary" disabled={action.pending} onClick={()=>practiceComplete ? action.run('startMain') : action.run('stage',{stage:nextStage})}>{practiceComplete ? '본게임' : nextStage === 4 ? '연습 게임' : stages[nextStage]} 시작</button>}
         {(state.stage === 3 || state.stage === 4) && <button type="button" disabled={action.pending} onClick={() => {
           const message = state.stage === 3
             ? '후보와 투표를 초기화하고 개인 연습으로 돌아갈까요?'
-            : '본게임의 힌트, 제출 기록, 점수를 초기화하고 출제 단어를 다시 선택할까요?'
+            : '게임의 힌트, 제출 기록, 점수를 초기화하고 출제 단어를 다시 선택할까요?'
           if (confirm(message)) void action.run('backStage', {stage: state.stage})
-        }}>{state.stage === 3 ? '출제 선택 취소 · 개인 연습으로' : '본게임 취소 · 출제 단어 선택으로'}</button>}
+        }}>{state.stage === 3 ? '출제 선택 취소 · 개인 연습으로' : '게임 취소 · 출제 단어 선택으로'}</button>}
         {state.stage !== 0 && <button type="button" disabled={action.pending} onClick={() => {
           if (confirm('게임 기록과 점수를 초기화하고 대기실로 돌아갈까요? 학생 접속은 유지됩니다.'))
             void action.run('reset')
         }}>대기실로 돌아가기</button>}
         {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
-        {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 라운드</button>}
+        {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 조 출제</button>}
       </div>
       <Notice message={action.error}/>
       {state.stage === 3 && <div className="row"><p>{Object.keys(control.selected).length} / 10조 확정</p><button disabled={action.pending || state.paused} onClick={()=>action.run('extendSelection')}>선택 시간 1분 연장</button></div>}
-      {state.stage === 3 && <div className="host-picks">{hostTeams.map((team,index)=>
-        <label key={index}>라운드 {index+1} 출제 조<select value={team} disabled={index === 0} onChange={event=>setHostTeams(previous=>previous.map((value,i)=>i===index?event.target.value:value))}>
-          {teams.filter(option => index === 0 || option !== teams[0]).map(option=><option key={option} value={option}>{teamLabel(option)}</option>)}</select></label>
-      )}</div>}
-      {state.stage === 3 && new Set(hostTeams).size !== mainRoundCount && <Notice message="출제 조를 서로 다르게 선택하세요."/>}
-      {state.stage >= 3 && <details><summary>조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
+      {state.stage >= 3 && <details><summary>본게임 조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
     </Panel>
     {state.pairedRehearsal && <Panel title="테스트 계정 다시 로그인">
       <button type="button" disabled={action.pending} onClick={async () => {

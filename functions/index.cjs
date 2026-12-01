@@ -5,9 +5,9 @@ const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {existsSync, readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {randomUUID, randomBytes, createHash} = require('node:crypto');
-const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
-const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
+const {randomUUID, randomBytes, randomInt, createHash} = require('node:crypto');
+const {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
+const {normalize, concept, seed, candidates, vocabulary, automaticHint} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
 const guessThreshold = 65;
 
@@ -401,7 +401,7 @@ async function command(req) {
     }
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage','restartRehearsal']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage','restartRehearsal','startMain']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','leave','ping','ready','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -530,7 +530,9 @@ async function command(req) {
         }
         tx.set(rehearsalEntryRef, {id, expiresAt: time + rehearsalLinkLifetime});
       }
-      const oldArchive = config.archive;
+      const oldArchive = [...config.archive, ...(config.practiceArchive ?? [])];
+      delete config.practiceArchive;
+      delete config.practiceAnswers;
       config.selected = {};
       config.archive = [];
       tx.set(r.session, {...fresh(time + config.rules.stageSeconds[target] * 1000, state.demo), stage: target,
@@ -599,7 +601,28 @@ async function command(req) {
       if (state.stage !== 4 || !currentRound?.closed || currentRound.number >= (state.totalRounds || 10)) reject('다음 라운드를 시작할 수 없습니다.');
       const number = currentRound.number + 1;
       const host = config.hostTeams?.[number - 1] || String(number);
-      open(number, config.selected[host].ko);
+      const answers = state.gameMode === 'practice' ? config.practiceAnswers : config.selected;
+      open(number, answers[host].ko);
+      return {ok: true};
+    }
+    if (action === 'startMain') {
+      if (state.stage !== 4 || state.gameMode !== 'practice' || !currentRound?.closed || currentRound.number !== roundCount)
+        reject('연습 게임에서 모든 조의 출제를 완료하세요.');
+      const hosts = [...teams];
+      for (let i = hosts.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [hosts[i], hosts[j]] = [hosts[j], hosts[i]];
+      }
+      config.hostTeams = hosts;
+      config.practiceArchive = config.archive;
+      config.archive = [];
+      state.gameMode = 'main';
+      state.scores = scoreboard();
+      state.completed = [];
+      state.paused = false;
+      state.remaining = 0;
+      tx.set(r.control, config);
+      open(1, config.selected[hosts[0]].ko);
       return {ok: true};
     }
     if (action === 'stage') {
@@ -607,7 +630,7 @@ async function command(req) {
       if (target > 5 || (target !== state.stage + 1 && !(state.stage < 3 && target === 3))) reject('다음 스테이지만 시작할 수 있습니다.');
       if (currentRound && !currentRound.closed) reject('현재 라운드를 먼저 종료하세요.');
       if (target === 4 && teams.some(key => !config.selected[key])) reject('모든 조가 출제 단어를 확정해야 합니다.');
-      if (target === 5 && currentRound?.number !== (state.totalRounds || 10)) reject('모든 라운드를 완료하세요.');
+      if (target === 5 && (state.gameMode === 'practice' || currentRound?.number !== (state.totalRounds || 10))) reject('모든 라운드를 완료하세요.');
       state.stage = target;
       state.paused = false;
       state.remaining = 0;
@@ -627,15 +650,21 @@ async function command(req) {
         state.round = null;
         tx.set(r.session, state);
       } else if (target === 4) {
-        const hosts = p.hostTeams ?? defaultHosts;
-        if (!Array.isArray(hosts) || hosts.length !== roundCount ||
-            new Set(hosts).size !== roundCount || hosts.some(host => !teams.includes(host)))
-          reject('출제 조는 라운드마다 서로 다른 조를 선택하세요.');
+        const rooms = (await tx.getAll(...teams.map(r.team))).map(data);
+        config.practiceAnswers = {};
+        for (const room of rooms) {
+          const selectedId = config.selected[room.team].id;
+          const practiceAnswer = room.candidates.find(word => word.id !== selectedId);
+          if (!practiceAnswer) reject('연습 게임에 사용할 다른 출제 후보가 필요합니다.');
+          config.practiceAnswers[room.team] = practiceAnswer;
+          tx.update(r.team(room.team), {practiceAnswer});
+        }
         state.totalRounds = roundCount;
         state.scoring = 'classroom';
-        config.hostTeams = hosts;
+        state.gameMode = 'practice';
+        config.hostTeams = teams;
         tx.set(r.control, config);
-        open(1, config.selected[hosts[0]].ko);
+        open(1, config.practiceAnswers[teams[0]].ko);
       }
       else tx.set(r.session, state);
       return {ok: true};
@@ -663,7 +692,13 @@ async function command(req) {
       if (computed.key !== currentRound.key || computed.attempt !== currentRound.attempt || currentRound.hintClosed || currentRound.hints.length - (currentRound.hintStart ?? 0) >= currentRound.limit
         || currentRound.hints.some(item => concept(item.word, words).key === computed.identity)) reject('힌트를 추가할 수 없습니다.');
       addHint(currentRound, config.rules, short(p.word), computed.score);
-      if (currentRound.phase === 'hint' && currentRound.hintClosed) startGuessing(state, config.rules, time);
+      if (currentRound.phase === 'hint' && currentRound.hintClosed) {
+        if (currentRound.hints.length >= currentRound.limit &&
+            currentRound.hints.every(hint => hint.score < guessThreshold)) {
+          currentRound.automaticHint = automaticHint(live.answer, words);
+        }
+        startGuessing(state, config.rules, time);
+      }
       tx.set(r.session, state);
       return {score: computed.score};
     }
@@ -698,7 +733,7 @@ async function command(req) {
         if (others.every(key => virtual.includes(key) || currentRound.submitted.includes(key))) {
           for (const key of virtual) {
             if (currentRound.submitted.includes(key)) continue;
-            const word = config.selected[key].ko;
+            const word = (state.gameMode === 'practice' ? config.practiceAnswers : config.selected)[key].ko;
             recordAttemptGuess(state, live, key, word, concept(word, words).key === concept(live.answer, words).key, time);
           }
         }

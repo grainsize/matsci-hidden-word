@@ -124,4 +124,18 @@ function candidates(words, fields, levels, excluded) {
   return teams;
 }
 
-module.exports = {normalize, concept, seed, candidates, vocabulary};
+function automaticHint(answer, words) {
+  const identity = concept(answer, words).key;
+  const equivalents = words.filter(word => word.id === identity ||
+    precipitationProductIds.has(word.id) && precipitationProductIds.has(identity));
+  const term = equivalents[0];
+  if (term) {
+    const aliases = equivalents.flatMap(labels).map(normalize);
+    const safe = text => text && aliases.every(label => !normalize(text).includes(label));
+    if (safe(term.definition)) return term.definition;
+    if (safe(term.field)) return `분야 · ${term.field}`;
+  }
+  return `정답은 띄어쓰기를 빼고 ${[...normalize(answer)].length}글자입니다.`;
+}
+
+module.exports = {normalize, concept, seed, candidates, vocabulary, automaticHint};

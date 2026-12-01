@@ -122,9 +122,7 @@ assert.equal(allWords.size,40)
 const settingsDoc = await read(`${publicPath}/private/control`,adminToken)
 let rules = {...doc(settingsDoc).rules, maxHints: 3}
 await admin('settings',{rules})
-await admin('stage',{stage:4,hostTeams:['1','1','2']},'FAILED_PRECONDITION')
-const hosts = ['1', '6', '3']
-await admin('stage',{stage:4,hostTeams:hosts})
+await stage(4)
 const canceledRound = (await publicState()).round.key
 await admin('backStage',{stage:4})
 assert.equal((await publicState()).stage,3)
@@ -137,20 +135,27 @@ for (const team of groups) {
   assert.equal(owned.leader,leaders[team].localId)
   await callStudent(leaders[team],'choose',{word:owned.candidates[0].id})
 }
-await admin('stage',{stage:4,hostTeams:hosts})
+await stage(4)
 assert.notEqual((await publicState()).round.key,canceledRound)
-assert.equal((await publicState()).totalRounds,3)
+assert.equal((await publicState()).totalRounds,10)
 await callStudent(leaders['5'],'personalPractice',{base:'나선전위',word:'칼날전위'},'FAILED_PRECONDITION')
 await callStudent(leaders['5'],'practice',{base:'전위',word:'슬립'},'PERMISSION_DENIED')
+assert.equal((await publicState()).gameMode, 'practice')
+await admin('startMain', {}, 'FAILED_PRECONDITION')
+const practice = {}
+for (const team of groups) {
+  practice[team] = (await room(team, leaders[team].idToken)).practiceAnswer.ko
+  assert.notEqual(practice[team], selected[team])
+}
 for (let number=1;number<=3;number++) {
-  const host = hosts[number-1]
+  const host = String(number)
   round = (await publicState()).round
   assert.equal(round.number,number)
   assert.equal(round.host,host)
   assert(!('answer' in round))
-  assert(!JSON.stringify(round).includes(selected[host]))
+  assert(!JSON.stringify(round).includes(practice[host]))
   const others = groups.filter(team=>team!==host)
-  await callStudent(leaders[others[0]],'guess',{round:round.key,attempt:1,word:selected[host],requestId:randomUUID()},'FAILED_PRECONDITION')
+  await callStudent(leaders[others[0]],'guess',{round:round.key,attempt:1,word:practice[host],requestId:randomUUID()},'FAILED_PRECONDITION')
   if (number === 2) {
     await admin('pause')
     await callStudent(leaders['5'],'personalPractice',{base:'나선전위',word:'칼날전위'},'FAILED_PRECONDITION')
@@ -169,25 +174,34 @@ for (let number=1;number<=3;number++) {
           await callStudent(hostMember,'suggest',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
         }
         await callStudent(leaders[others[0]],'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
-        await callStudent(leaders[host],'hint',{round:round.key,word:selected[host]},'FAILED_PRECONDITION')
+        await callStudent(leaders[host],'hint',{round:round.key,word:practice[host]},'FAILED_PRECONDITION')
       }
       const hintDeadline = round.deadline
       if (number === 1) {
         const below = await callStudent(leaders[host],'hint',{round:round.key,word:'커피'})
         assert(below.score < rules.stop)
         assert.equal((await publicState()).round.phase,'hint')
-        await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:selected[host],requestId:randomUUID()},'FAILED_PRECONDITION')
+        await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:practice[host],requestId:randomUUID()},'FAILED_PRECONDITION')
         await new Promise(resolve=>setTimeout(resolve,2600))
       }
-      const hint = await callStudent(leaders[host],'hint',{round:round.key,word:'전위'})
-      assert(hint.score >= rules.stop)
+      if (number === 3) {
+        for (const word of ['커피', '우유', '피아노']) {
+          const hint = await callStudent(leaders[host],'hint',{round:round.key,word})
+          assert(hint.score < 65)
+          if (word !== '피아노') await new Promise(resolve=>setTimeout(resolve,2600))
+        }
+      } else {
+        const hint = await callStudent(leaders[host],'hint',{round:round.key,word:'전위'})
+        assert(hint.score >= rules.stop)
+      }
       round = (await publicState()).round
+      assert.equal(Boolean(round.automaticHint), number === 3)
       assert(Date.now() < hintDeadline, 'Guessing opened before the hint timer expired')
     } else {
       await callStudent(leaders[host],'hint',{round:round.key,word:'우유'},'FAILED_PRECONDITION')
     }
     assert.equal(round.phase,'guess')
-    assert.equal(round.hints.length,number === 1 ? 2 : 1)
+    assert.equal(round.hints.length,number === 3 ? 3 : number === 1 ? 2 : 1)
     assert(round.hintClosed && !round.closed)
     if (number === 1) {
       const guessingMember = students.find(student => student.team === others[0])
@@ -195,11 +209,11 @@ for (let number=1;number<=3;number++) {
         await callStudent(guessingMember,'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'PERMISSION_DENIED')
     }
     if (number === 1) await guess(others[0], '전위', 'FAILED_PRECONDITION')
-    const first = await guess(others[0], number === 3 ? '우산' : number === 1 ? selected[host] + '율' : selected[host])
+    const first = await guess(others[0], number === 3 ? '우산' : number === 1 ? practice[host] + '율' : practice[host])
     assert.deepEqual(first,{received:true})
     assert.deepEqual((await publicState()).round.solved,[])
     await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'FAILED_PRECONDITION')
-    const results = await Promise.all(others.slice(1).map(team=>guess(team, number === 3 ? '우산' : selected[host])))
+    const results = await Promise.all(others.slice(1).map(team=>guess(team, number === 3 ? '우산' : practice[host])))
     assert(results.every(result=>result.received))
   }
   assert((await publicState()).round.closed)
@@ -208,21 +222,46 @@ for (let number=1;number<=3;number++) {
     const reveal = await response(`${dbUrl}/${publicPath}/reveals/${round.key}`, leaders['1'].idToken)
     assert.equal(reveal.status, 404, 'An unsolved round must have no reveal document')
   } else {
-    assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,selected[host])
+    assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,practice[host])
   }
-  assert.equal((await publicState()).round.gains[number === 3 ? host : others[0]],number === 3 ? 6 : 4 - number)
+  assert.equal((await publicState()).round.gains[number === 3 ? host : others[0]],number === 3 ? 6 : 3)
   if (number < 3) await admin('next')
 }
+for (let number = 4; number <= 10; number++) {
+  await admin('next')
+  const current = (await publicState()).round
+  assert.equal(current.host, String(number))
+  assert.equal(current.attempt, 1)
+  assert.equal(current.phase, 'hint')
+  await admin('close')
+}
 await admin('next',{},'FAILED_PRECONDITION')
+await admin('stage', {stage: 5}, 'FAILED_PRECONDITION')
+await admin('startMain')
+const main = await publicState()
+assert.equal(main.gameMode, 'main')
+assert.equal(main.completed.length, 0)
+assert(Object.values(main.scores).every(score => score.points === 0))
+const mainHosts = []
+for (let number = 1; number <= 10; number++) {
+  const current = (await publicState()).round
+  mainHosts.push(current.host)
+  assert.equal(current.number, number)
+  assert.equal(current.attempt, 1)
+  assert.equal(doc(await read(`${publicPath}/private/live`, adminToken)).answer, selected[current.host])
+  await admin('close')
+  if (number < 10) await admin('next')
+}
+assert.deepEqual(mainHosts.sort(), [...groups].sort())
 await stage(5)
 const final = await publicState()
 assert.deepEqual(await call(null,'studentEntry'),{id:null})
-assert.equal(final.completed.length,3)
+assert.equal(final.completed.length,10)
 const results = await callStudent(leaders['1'],'results')
-assert.equal(results.rounds.length,3)
-assert(!Object.hasOwn(results.rounds[2], 'answer'))
+assert.equal(results.rounds.length,10)
+assert(results.rounds.every(round => !Object.hasOwn(round, 'answer')))
 const exported = await admin('export')
-assert.equal(exported.rounds.length,3)
+assert.equal(exported.rounds.length,10)
 assert.equal(exported.roster.length,67)
 await admin('reset')
 assert.equal((await publicState()).completed.length,0)
@@ -231,4 +270,4 @@ assert.equal((await publicState()).stage,0)
 assert.equal((await room('1',leaders['1'].idToken)).roster.filter(student=>student.uid).length,process.env.MATSCI_SKIP_LOAD ? 1 : 7)
 await admin('delete')
 assert.equal((await response(`${dbUrl}/${publicPath}`)).status,404)
-console.log('Firestore read boundaries, individual practice and stage rollback, four candidates per team, three classroom rounds, simultaneous scoring, export, reset, and delete passed')
+console.log('Firestore read boundaries, individual practice and stage rollback, four candidates per team, ten practice turns and ten randomized main turns, simultaneous scoring, export, reset, and delete passed')

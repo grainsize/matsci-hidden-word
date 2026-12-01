@@ -8,6 +8,7 @@ functions/*.test.cjs
 !functions/vocabulary.txt
 !functions/answer-pool.txt
 !functions/concept-groups.txt
+!functions/concept-relations.txt
 !functions/concept-hierarchy.txt
 !functions/dictionary-supplement.json
 !scripts/

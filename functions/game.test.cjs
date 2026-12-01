@@ -1,8 +1,8 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
-const {seed, vocabulary, concept, candidates} = require('./vocabulary.cjs');
-const {calculate, domainScore, similarity} = require('./engine.cjs');
+const {seed, vocabulary, concept, candidates, automaticHint} = require('./vocabulary.cjs');
+const {calculate, domainScore, similarity, knownScore} = require('./engine.cjs');
 
 test('registered Korean, English and acronym aliases resolve to one concept', () => {
   assert.equal(concept('전위', seed).key, concept('  Dislocation ', seed).key);
@@ -152,7 +152,7 @@ test('a measured quantity is close to its registered base concept', async () => 
     doc: path => ({path, get: async () => ({data: () => ({score: 31})})})
   })};
   assert.equal(await score('가공경화', '가공', cachedScore), 31);
-  assert.equal(await score('피로', '피로시험', cachedScore), 58);
+  assert.equal(await score('피로', '피로시험', cachedScore), 78);
   assert.equal(await score('가공경화', '변형경화'), 100);
 });
 
@@ -186,6 +186,22 @@ test('all 120 answers have domain context and require evidence for an 85% hint',
   assert.equal(domainScore(diffusion, vacancy, 40), domainScore(vacancy, diffusion, 40));
 });
 
+test('every live answer has at least two distinct dictionary clues that reach 70%', () => {
+  const concepts = seed.map(word => concept(word.ko, seed));
+  for (const word of seed.filter(word => word.eligible)) {
+    const answer = concept(word.ko, seed);
+    const qualifyingClues = new Set();
+    for (const clue of concepts) {
+      const score = knownScore(answer, clue);
+      if (score >= defaults.stop && score < 100) {
+        qualifyingClues.add(clue.key);
+        assert.equal(knownScore(clue, answer), score);
+      }
+    }
+    assert(qualifyingClues.size >= 2, word.ko);
+  }
+});
+
 test('70% and the tenth hint close hints while leaving guesses open', () => {
   const round = startRound(1, 'round', defaults, 0);
   addHint(round, defaults, 'near', 70);
@@ -200,7 +216,7 @@ test('70% and the tenth hint close hints while leaving guesses open', () => {
 });
 
 
-test('classroom points stay private during guesses and round two doubles the host bonus', () => {
+test('classroom points stay private and second attempts award two points', () => {
   const state = fresh(0, true);
   state.stage = 4;
   state.round = startRound(2, 'key', defaults, 0, '6', true);
@@ -209,7 +225,7 @@ test('classroom points stay private during guesses and round two doubles the hos
   startGuessing(state, defaults, 0);
   recordAttemptGuess(state, live, '1', '가짜정답', false, 2);
   assert.equal(resolveAttempt(state, live, defaults, 3), false);
-  assert.equal(state.scores['6'].points, 2);
+  assert.equal(state.scores['6'].points, 1);
   assert.equal(state.round.attempt, 2);
   assert.equal(state.round.phase, 'guess');
   assert.equal(state.round.hintClosed, true);
@@ -219,7 +235,7 @@ test('classroom points stay private during guesses and round two doubles the hos
   assert.deepEqual(state.round.solved, []);
   assert.equal(resolveAttempt(state, live, defaults, 6), true);
   closeRound(state, live, defaults);
-  assert.equal(state.round.gains['6'], 2);
+  assert.equal(state.round.gains['6'], 1);
   assert.equal(state.round.gains['1'], 2);
   assert.equal(state.round.gains['3'], 2);
 });
@@ -243,21 +259,29 @@ test('a host collects one, two and three points for three misses with valid hint
   assert.equal(state.round.gains['1'], 0);
 });
 
-test('each phase gets two minutes and correct guesses earn points by round', () => {
+test('each phase gets two minutes and correct guesses earn points by attempt', () => {
   for (const [index, points] of [3, 2, 1].entries()) {
     const state = fresh(0, true);
     state.stage = 4;
-    state.round = startRound(index + 1, 'key', defaults, 0, '1', true);
+    state.round = startRound(1, 'key', defaults, 0, '1', true);
     assert.equal(state.round.deadline, 120000);
     addHint(state.round, defaults, '힌트', defaults.stop);
     startGuessing(state, defaults, 1000);
     assert.equal(state.round.deadline, 121000);
     const live = {guesses: []};
-    assert.equal(resolveAttempt(state, live, defaults, 2000), false);
-    assert.equal(state.round.deadline, 122000);
+    for (let miss = 0; miss < index; miss++) {
+      assert.equal(resolveAttempt(state, live, defaults, 2000), false);
+      assert.equal(state.round.deadline, 122000);
+    }
     recordAttemptGuess(state, live, '2', '정답', true, 3000);
     assert.equal(resolveAttempt(state, live, defaults, 4000), true);
     closeRound(state, live, defaults);
     assert.equal(state.round.gains['2'], points);
   }
+});
+
+test('automatic hints use safe definitions and fall back when the definition reveals the answer', () => {
+  const aging = seed.find(word => word.id === 'aging');
+  assert.equal(automaticHint('시효', seed), aging.definition);
+  assert.equal(automaticHint('시효', [{...aging, definition: 'Aging으로 성질이 변함'}]), `분야 · ${aging.field}`);
 });

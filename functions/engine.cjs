@@ -37,6 +37,14 @@ for (const line of readFileSync(join(__dirname, 'concept-hierarchy.txt'), 'utf8'
   }
 }
 
+// Each row links an anchor to its mechanisms, measurements, or characteristic structures.
+const relatedPairs = new Set();
+const pairKey = (a, b) => [a, b].sort().join('|');
+for (const line of readFileSync(join(__dirname, 'concept-relations.txt'), 'utf8').trim().split(/\r?\n/u)) {
+  const [anchor, ...related] = line.split('|').map(label => label.replace(/\s+/gu, ''));
+  for (const term of related) relatedPairs.add(pairKey(anchor, term));
+}
+
 function ancestorScore(child, ancestor) {
   let level = parents.get(child) || [];
   const visited = new Set([child]);
@@ -110,7 +118,7 @@ function measuresConcept(base, term) {
     term.surface.startsWith(label) && /^(?:율|률|속도|계수|지수)$/u.test(term.surface.slice(label.length)));
 }
 
-async function similarity(db, a, b) {
+function knownScore(a, b) {
   if (a.key === b.key) return 100;
   const reviewedKeys = [a, b].map(term => term.key.startsWith('free:') ? `free:${term.surface}` : term.key);
   const reviewed = reviewedScores.get(reviewedKeys.sort().join(':'));
@@ -118,6 +126,12 @@ async function similarity(db, a, b) {
   const hierarchy = ancestorScore(a.surface, b.surface) ?? ancestorScore(b.surface, a.surface);
   if (hierarchy !== undefined) return hierarchy;
   if (measuresConcept(a, b) || measuresConcept(b, a)) return 90;
+  if (relatedPairs.has(pairKey(a.surface, b.surface))) return 78;
+}
+
+async function similarity(db, a, b) {
+  const known = knownScore(a, b);
+  if (known !== undefined) return known;
   const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
   const modelScore = await cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {
     const vectors = await Promise.all([a, b].map((term, i) =>
@@ -127,4 +141,4 @@ async function similarity(db, a, b) {
   return domainScore(a, b, modelScore);
 }
 
-module.exports = {embed, calculate, similarity, domainScore, version};
+module.exports = {embed, calculate, similarity, knownScore, domainScore, version};
