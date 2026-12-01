@@ -19,10 +19,19 @@ test('common materials translations and transliterations are equivalent', async 
   assert.notEqual(answer.key, concept('적층결함에너지', seed).key);
   for (const [term, alias] of [
     ['쌍정', 'Twin'], ['쌍정', '트윈'], ['쌍정', '트위닝'],
-    ['전위', '디스로케이션'], ['담금질', '퀜칭'],
+    ['전위', 'dislocation'], ['전위', '디스로케이션'], ['전위', '디슬로케이션'],
+    ['칼날전위', '엣지 디스로케이션'], ['나선전위', 'Screw Dislocation'],
+    ['적층결함에너지', '스태킹 폴트 에너지'], ['담금질', '퀜칭'],
     ['가공경화', '워크 하드닝'], ['주사전자현미경', '에스이엠']
   ]) {
     assert.equal(await similarity(null, concept(term, seed), concept(alias, seed)), 100);
+  }
+  assert.notEqual(concept('전위', seed).key, concept('엣지 디스로케이션', seed).key);
+  for (const word of seed.filter(word => word.eligible)) {
+    const answer = concept(word.ko, seed);
+    for (const label of [word.en, ...word.aliases]) {
+      assert.equal(await similarity(null, answer, concept(label, seed)), 100, label);
+    }
   }
   assert.notEqual(concept('트윈', seed).key, concept('쌍정계면', seed).key);
 });

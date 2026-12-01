@@ -47,7 +47,7 @@ export function Dictionary({initiallyOpen = false, tutorial = false}: {initially
     <div className="formgrid">
       <label>용어 또는 별칭
         <input type="search" value={query} onChange={event => {setQuery(event.target.value); setVisible(16)}}
-          autoComplete="off" placeholder="검색할 한글 단어"/>
+          autoComplete="off" placeholder="검색할 한글 또는 영어 용어"/>
       </label>
       <label>분야<select value={category} onChange={event => {setCategory(event.target.value); setVisible(16)}}>
         <option value="">전체 분야</option>

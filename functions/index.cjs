@@ -218,13 +218,8 @@ async function command(req) {
   const p = req.data || {};
   const {action, id} = p;
   if (action === 'personalPractice') {
-    const korean = value => {
-      const word = short(value, 40).replace(/\s+/gu, '');
-      if (!/^[가-힣]+$/u.test(word)) reject('단어는 한글로 입력해 주세요.', 'invalid-argument');
-      return concept(word, seed);
-    };
-    const base = korean(p.base);
-    const compare = korean(p.word);
+    const base = concept(short(p.base, 40), seed);
+    const compare = concept(short(p.word, 40), seed);
     await limit('personal-practice', uid, 10000, 3);
     const [activeRounds, locked] = await Promise.all([
       db.collection('sessions').where('autoCloseAt', '>', Date.now()).get(),

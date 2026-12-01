@@ -295,7 +295,7 @@ function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; d
     <p className="muted">{mock ? '정답 단어를 직접 정하고, 여러 단어를 넣어 어떤 힌트가 가장 가까운지 비교하세요. 기록은 내 화면에만 보이므로 본게임 점수에 반영되지 않습니다.' : '두 단어를 입력하면 본게임과 같은 모델로 유사도를 계산합니다.'}</p>
     <div className="row" aria-label="정답 예시">{practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>
     <form onSubmit={compare} className="formgrid">
-      <label>내가 정한 정답<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 단어 입력" required maxLength={80}/></label>
+      <label>내가 정한 정답<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 또는 영어 용어" required maxLength={80}/></label>
       <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="직접 입력" required maxLength={80}/></label>
       <button className="primary" disabled={disabled || action.pending || !base.trim() || !word.trim()}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
     </form>
