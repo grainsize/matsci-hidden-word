@@ -8,7 +8,7 @@ case "${1:-cloudflare}" in
   *) printf '사용법: bash scripts/start-mac-class.sh [cloudflare|ngrok]\n' >&2; exit 2 ;;
 esac
 
-for command in node npm gcloud "${tunnel[0]}" caffeinate; do
+for command in node npm gcloud "${tunnel[0]}" caffeinate curl open; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf '필요한 프로그램을 찾을 수 없습니다: %s\n' "$command" >&2
     exit 1
@@ -31,29 +31,50 @@ if curl -s --max-time 2 "http://$GAME_BIND_HOST:$PORT/healthz" >/dev/null; then
   exit 1
 fi
 
+if curl --silent --max-time 2 http://127.0.0.1:8788/ >/dev/null; then
+  printf '포트 8788을 사용 중인 서버가 있습니다. 기존 교수자 서버를 먼저 종료해 주세요.\n' >&2
+  exit 1
+fi
+
 npm --prefix functions ci --omit=dev --ignore-scripts
 bash scripts/fetch-model.sh
+bash scripts/start-mac-admin.sh --prepare
 
-caffeinate -is &
-awake_pid=$!
-node functions/standalone.cjs &
-server_pid=$!
-tunnel_pid=
+pids=()
 cleanup() {
-  if [ -n "$tunnel_pid" ]; then kill "$tunnel_pid" 2>/dev/null || true; fi
-  kill "$server_pid" "$awake_pid" 2>/dev/null || true
+  if [ "${#pids[@]}" -gt 0 ]; then
+    kill "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+caffeinate -is &
+pids+=("$!")
+node functions/standalone.cjs &
+game_pid=$!
+pids+=("$game_pid")
+node functions/mac-admin.cjs &
+admin_pid=$!
+pids+=("$admin_pid")
+
 curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 \
   "http://$GAME_BIND_HOST:$PORT/healthz" >/dev/null
-printf '\n아래 화면에서 공개 HTTPS 주소를 확인해 주세요. 이 창은 수업 중 닫지 마세요.\n\n'
+admin_url='http://127.0.0.1:8788/'
+curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 "$admin_url" >/dev/null
 if [ "${1:-cloudflare}" = ngrok ]; then
-  "${tunnel[@]}" --log=stdout &
-else
-  "${tunnel[@]}" &
+  tunnel+=(--log=stdout)
 fi
+"${tunnel[@]}" &
 tunnel_pid=$!
-wait "$tunnel_pid"
+pids+=("$tunnel_pid")
+
+printf '\n교수자 화면 %s#/admin\n학생 주소 https://grainsize.github.io/matsci-hidden-word/\n수업이 끝나면 이 터미널에서 Ctrl+C를 누르세요.\n' "$admin_url"
+open "${admin_url}#/admin" || true
+while kill -0 "$game_pid" "$admin_pid" "$tunnel_pid" 2>/dev/null; do
+  sleep 1
+done
+printf '수업 서비스가 종료됐습니다. 위 로그를 확인해 주세요.\n' >&2
+exit 1

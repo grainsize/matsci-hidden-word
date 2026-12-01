@@ -46,7 +46,7 @@ node scripts/integration.mjs
 
 ### 교수자 운영 순서
 
-수업용 맥에서 `bash scripts/start-mac-admin.sh`를 실행하고 `http://127.0.0.1:8788/#/admin`에서 설정해 둔 5자리 비밀번호로 로그인합니다. 학생 페이지의 **프로젝터**는 연결된 수업을 자동으로 표시합니다. 대기실 명단은 교수자 화면에서 연 프로젝터에서 확인합니다.
+수업용 맥에서 `bash scripts/start-mac-class.sh ngrok`으로 게임 서버와 교수자 화면을 함께 시작하고 `http://127.0.0.1:8788/#/admin`에서 설정해 둔 5자리 비밀번호로 로그인합니다. 학생 페이지의 **프로젝터**는 연결된 수업을 자동으로 표시합니다. 대기실 명단은 교수자 화면에서 연 프로젝터에서 확인합니다.
 
 1. **교수자 로그인 → 수업 세션 생성**에서 첨부받은 `materials_teams.json`을 선택합니다. 형식은 `{"groups":[[{"name":"학생 이름"}], …]}`입니다. 10개 조를 모두 등록하세요. 이 파일은 교수자의 브라우저에서 인증된 Functions를 통해 Firestore로 입력됩니다. 최초 생성 화면에서 개인 코드 CSV를 다운로드해 학생에게 각자의 코드만 전달합니다. 코드를 잃으면 대기실에서 같은 명단을 다시 등록해 새 코드를 발급할 수 있습니다.
 2. 교수자는 학생이 로그인하기 전에 수업 세션을 대기실 상태로 준비해 둡니다. 실제 수업을 만들면 기본 주소가 자동 연결됩니다. 기존 세션이나 가상 세션은 교수자 화면에서 **학생 기본 주소에 이 세션 연결**을 누릅니다. 대기실에서 **학생 접속 → 프로젝터 화면**을 열면 조별 명단이 나옵니다. 학생은 기본 주소에서 본명과 개인 코드로 로그인하면 등록된 조를 바로 확인합니다. 각 조 첫 접속자는 조장이 되며, 교수자는 **접속 현황**에서 조장을 교체하거나 접속을 초기화할 수 있습니다.
@@ -97,7 +97,7 @@ Hugging Face Spaces를 사용하는 경우 Docker SDK와 CPU Basic을 선택합�
 
 #### 수업 중 Mac에서 실행
 
-Mac에 Node.js, Google Cloud CLI, cloudflared를 설치하고 `gcloud auth application-default login`으로 `scikey-words`에 권한이 있는 Google 계정을 연결합니다. 저장소를 내려받은 뒤 `bash scripts/start-mac-class.sh`를 실행합니다. 스크립트는 게임 서버, Mac 잠자기 방지 및 HTTPS 터널을 함께 실행합니다. 수업이 끝나면 같은 터미널에서 Ctrl+C로 종료합니다.
+Mac에 Node.js, Google Cloud CLI, cloudflared를 설치하고 `gcloud auth application-default login`으로 `scikey-words`에 권한이 있는 Google 계정을 연결합니다. 저장소를 내려받은 뒤 `bash scripts/start-mac-class.sh`를 실행합니다. 스크립트는 게임 서버, 교수자 서버, Mac 잠자기 방지 및 HTTPS 터널을 함께 실행하고 기본 브라우저에 교수자 화면을 엽니다. 수업이 끝나면 같은 터미널에서 Ctrl+C로 종료합니다.
 
 임시 Cloudflare 주소는 터널을 새로 켤 때 달라집니다. 수업 전에 출력된 HTTPS 주소 끝에 `/command`를 붙여 GitHub Pages의 게임 서버 설정에 반영하고 배포하세요. 학생에게 공유하는 Pages 주소는 그대로 유지됩니다. Mac의 덮개는 열어 두고 인터넷 연결을 유지하세요.
 
