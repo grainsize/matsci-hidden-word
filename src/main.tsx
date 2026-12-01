@@ -195,11 +195,11 @@ function ScoreTutorial() {
   </Panel>
 }
 
-function QuickTraining() {
+function QuickTraining({studentName, showHeading = true}: {studentName?: string; showHeading?: boolean}) {
   return <>
-    <div className="entry-hero"><p className="kicker">개인 연습</p><h1>유사도 <span>추리</span></h1>
-      <p>정답을 정하고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>
-    <Practice id="" uid="personal" disabled={false} standalone/>
+    {showHeading && <div className="entry-hero"><p className="kicker">개인 연습</p><h1>유사도 <span>추리</span></h1>
+      <p>정답을 정하고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>}
+    <Practice key={studentName || "personal"} id="" uid={studentName || "personal"} disabled={false} standalone/>
     <Dictionary initiallyOpen tutorial/>
     <ScoreTutorial/>
     <RulesGuide expanded/>
@@ -336,8 +336,8 @@ function GuessLine({guess}: {guess: Guess}) {
   return <p className="guess-line"><b>{teamLabel(guess.team)}</b> {guess.guess} <span className={guess.correct ? 'online' : 'muted'}>{guess.correct ? '정답' : '오답'} · {guess.points}점</span></p>
 }
 
-function Join({id, demo}: {id: string; demo: boolean}) {
-  const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
+function Join({id, demo, studentName}: {id: string; demo: boolean; studentName?: string}) {
+  const [name, setName] = useState(studentName || (demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : ''))
   const [code, setCode] = useState('')
   const action = useAction(id)
   async function join(e: FormEvent) {
@@ -357,7 +357,7 @@ function Join({id, demo}: {id: string; demo: boolean}) {
   </Panel>
 }
 
-function Student({id, user, state, now}: {id: string; user: User | null; state: State; now: number}) {
+function Student({id, user, state, now, studentName}: {id: string; user: User | null; state: State; now: number; studentName?: string}) {
   const membership = useDoc<Member>(user ? `sessions/${id}/members/${user.uid}` : '')
   const member = membership?.value
   const room = useDoc<Room>(member ? `sessions/${id}/teams/${member.team}` : '')?.value
@@ -370,7 +370,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
     const timer = setInterval(ping, 35000 + Math.random()*12000)
     return () => clearInterval(timer)
   }, [id, member?.id])
-  if (!member || !user) return <><Join id={id} demo={state.demo}/><RulesGuide/><a className="button" href={href("practice", "")}>입장 전에 연습하기</a></>
+  if (!member || !user) return <><Join id={id} demo={state.demo} studentName={studentName}/><RulesGuide/><a className="button" href={href("practice", "")}>입장 전에 연습하기</a></>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || state.stage !== 0 && now >= state.deadline
   if (state.stage === 5) return <Result id={id} state={state} display={false}/>
@@ -664,27 +664,45 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   </aside></div>
 }
 
+function StudentLobby({studentName, onEnter}: {studentName: string; onEnter: (name: string) => void}) {
+  const [name, setName] = useState(studentName)
+  return <>
+    <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
+    <Panel title="학생 입장" className="entry-panel">
+      {studentName ? <>
+        <p><strong>{studentName}</strong>님, 개인 연습을 시작하세요. 수업이 열리면 이 화면에서 실전 입장으로 안내합니다.</p>
+        <button type="button" onClick={() => onEnter('')}>이름 바꾸기</button>
+      </> : <form className="formgrid" onSubmit={event => {event.preventDefault(); onEnter(name.normalize('NFKC').trim())}}>
+        <label>이름<input autoComplete="off" required maxLength={40} value={name} onChange={event => setName(event.target.value)} placeholder="본명 입력"/></label>
+        <button className="primary" disabled={!name.trim()}>개인 연습 시작</button>
+      </form>}
+    </Panel>
+    {studentName ? <QuickTraining studentName={studentName} showHeading={false}/> : <RulesGuide/>}
+  </>
+}
+
 function App() {
   const {mode,id: explicitId} = useRoute()
   const [entryId, setEntryId] = useState('')
-  const [entryStatus, setEntryStatus] = useState<'loading'|'ready'|'error'>('loading')
-  const [entryAttempt, setEntryAttempt] = useState(0)
+  const [studentName, setStudentName] = useState(() => sessionStorage.getItem('matsci-student-name') || '')
+  function enterLobby(name: string) {
+    setStudentName(name)
+    sessionStorage.setItem('matsci-student-name', name)
+  }
   const needsEntry = !mode && !explicitId
   const id = explicitId || (needsEntry ? entryId : '')
   useEffect(() => {
-    if (!configured || !needsEntry || entryId) return
+    if (!configured || !needsEntry) return
     let cancelled = false
     const update = () => {
       void invoke<{id: string | null}>('studentEntry').then(result => {
-        if (cancelled) return
-        setEntryId(result.id || '')
-        setEntryStatus('ready')
-      }).catch(() => {if (!cancelled) setEntryStatus('error')})
+        if (!cancelled && result.id) setEntryId(result.id)
+      }).catch(() => undefined)
     }
     update()
     const timer = setInterval(update, 20000)
     return () => {cancelled = true; clearInterval(timer)}
-  }, [needsEntry, entryId, entryAttempt])
+  }, [needsEntry])
   const [identity, setIdentity] = useState<{user: User | null; admin: boolean}>()
   const [session, setSession] = useState('')
   const [clockOffset, setClockOffset] = useState(0)
@@ -719,17 +737,7 @@ function App() {
   else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
   else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'admin') content = <AdminHome id={id}/>
-  else if (!id && !mode) content = <>
-    <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
-    <Panel title="학생 입장" className="entry-panel">
-      <p role="status">{entryStatus === 'loading' ? '수업을 확인하는 중입니다.'
-        : entryStatus === 'error' ? '수업 서버에 연결하지 못했습니다.'
-        : '현재 열려 있는 수업이 없습니다. 교수자가 제공한 링크나 QR 코드로 입장할 수도 있습니다.'}</p>
-      {entryStatus !== 'loading' && <button type="button" onClick={()=>{setEntryStatus('loading');setEntryAttempt(previous=>previous+1)}}>입장 다시 확인</button>}
-      <a className="button" href={href('practice','')}>개인 연습</a>
-    </Panel>
-    <RulesGuide/>
-  </>
+  else if (needsEntry && (!id || snapshot && !state)) content = <StudentLobby studentName={studentName} onEnter={enterLobby}/>
   else if (!id) content = <><div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
     <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'} className="entry-panel">
       <form className="formgrid" onSubmit={e=>{e.preventDefault();location.hash=href(mode,session.trim())}}>
@@ -743,12 +751,12 @@ function App() {
   else if (mode === 'display') content = state.stage === 5 ? <Result state={state} id={id} display/> : <Arena state={state} now={now} display/>
   else if (mode === 'admin') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
-  else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
+  else content = <Student id={id} state={state} user={identity.user} now={now} studentName={studentName} key={id}/>
   return <div className={mode === 'display' ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
         {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('',id)}>학생 입장</a><a href={href('practice','')}>개인 연습</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
+          : <><a href={href('','')}>학생 입장</a><a href={href('practice','')}>개인 연습</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
       </nav></header>
     <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
