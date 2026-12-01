@@ -199,8 +199,9 @@ test('classroom points stay private during guesses and double only in round two'
   assert.equal(resolveAttempt(state, live, defaults, 3), false);
   assert.equal(state.scores['6'].points, 2);
   assert.equal(state.round.attempt, 2);
-  addHint(state.round, defaults, '하중', 85);
-  startGuessing(state, defaults, 4);
+  assert.equal(state.round.phase, 'guess');
+  assert.equal(state.round.hintClosed, true);
+  assert.deepEqual(state.round.submitted, []);
   recordAttemptGuess(state, live, '1', '응력', true, 5);
   recordAttemptGuess(state, live, '3', '응력', true, 5);
   assert.deepEqual(state.round.solved, []);
@@ -216,9 +217,12 @@ test('a host collects one, two and three points for three misses with valid hint
   state.stage = 4;
   state.round = startRound(3, 'key', defaults, 0, '9', true);
   const live = {guesses: []};
+  addHint(state.round, defaults, '힌트', defaults.stop);
+  startGuessing(state, defaults, 0);
   for (let i=1;i<=3;i++) {
-    addHint(state.round, defaults, '힌트' + i, 85);
-    startGuessing(state, defaults, i);
+    assert.equal(state.round.phase, 'guess');
+    assert.equal(state.round.attempt, i);
+    assert.equal(state.round.hints.length, 1);
     recordAttemptGuess(state, live, '1', '오답', false, i);
     assert.equal(resolveAttempt(state, live, defaults, i), i === 3);
   }

@@ -156,7 +156,7 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 제출 한도에 도달하거나 시간이 끝나도 추리를 시작합니다.</span></li>
+      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 제출 한도에 도달하거나 시간이 끝나도 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다.</span></li>
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
       <li><strong>배점 확인하기</strong><span>맞힌 조마다 1점, 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다. 2라운드에서는 모든 승점이 두 배입니다.</span></li>
     </ol>
@@ -646,7 +646,6 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
             void action.run('reset')
         }}>대기실로 돌아가기</button>}
         {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
-        {round?.phase === 'hint' && !round.closed && <button disabled={action.pending || state.paused} onClick={()=>action.run('startGuessing')}>힌트 종료 · 추리 시작</button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
         {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 라운드</button>}
       </div>

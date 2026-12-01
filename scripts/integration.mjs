@@ -151,21 +151,25 @@ for (let number=1;number<=3;number++) {
   for (let attempt=1;attempt<=lastAttempt;attempt++) {
     round = (await publicState()).round
     assert.equal(round.attempt, attempt)
-    assert.equal(round.phase, 'hint')
-    if (attempt > 1) await new Promise(resolve=>setTimeout(resolve,2600))
-    if (number === 1) {
-      const hostMember = students.find(student => student.team === host)
-      if (hostMember) {
-        await callStudent(hostMember,'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
-        await callStudent(hostMember,'suggest',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+    assert.equal(round.phase, attempt === 1 ? 'hint' : 'guess')
+    if (attempt === 1) {
+      if (number === 1) {
+        const hostMember = students.find(student => student.team === host)
+        if (hostMember) {
+          await callStudent(hostMember,'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+          await callStudent(hostMember,'suggest',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+        }
+        await callStudent(leaders[others[0]],'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+        await callStudent(leaders[host],'hint',{round:round.key,word:selected[host]},'FAILED_PRECONDITION')
       }
-      await callStudent(leaders[others[0]],'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
-      await callStudent(leaders[host],'hint',{round:round.key,word:selected[host]},'FAILED_PRECONDITION')
+      const hint = await callStudent(leaders[host],'hint',{round:round.key,word:'커피'})
+      assert(Number.isFinite(hint.score))
+      round = (await publicState()).round
+    } else {
+      await callStudent(leaders[host],'hint',{round:round.key,word:'우유'},'FAILED_PRECONDITION')
     }
-    const hint = await callStudent(leaders[host],'hint',{round:round.key,word:['커피','딸기','우유'][attempt-1]})
-    assert(Number.isFinite(hint.score))
-    round = (await publicState()).round
     assert.equal(round.phase,'guess')
+    assert.equal(round.hints.length,1)
     assert(round.hintClosed && !round.closed)
     if (number === 1) {
       const guessingMember = students.find(student => student.team === others[0])

@@ -34,7 +34,7 @@ function startRound(number, key, rules, now, host = String(number), timedAttempt
   return round;
 }
 
-const phaseLength = rules => Math.ceil(rules.roundSeconds * 1000 / (guessAttempts * 2));
+const phaseLength = rules => Math.ceil(rules.roundSeconds * 1000 / (guessAttempts + 1));
 const multiplier = number => number === 2 ? 2 : 1;
 
 function startGuessing(state, rules, now) {
@@ -64,21 +64,15 @@ function resolveAttempt(state, history, rules, now, forceEnd = false) {
     score[guess.correct ? 'correct' : 'wrong']++;
     if (guess.correct) round.solved.push(guess.team);
   }
-  if (!round.solved.length && !forceEnd && round.hints.length - round.hintStart >= Math.max(1, rules.minHints)) {
+  if (!round.solved.length && !forceEnd && round.hints.length >= Math.max(1, rules.minHints)) {
     const points = round.attempt * boost;
     round.hostPoints += points;
     state.scores[round.host].points += points;
   }
   if (forceEnd || round.solved.length || round.attempt >= guessAttempts) return true;
   round.attempt++;
-  round.phase = 'hint';
-  round.hintClosed = false;
   round.submitted = [];
-  round.hintStart = round.hints.length;
-  round.deadline = now + phaseLength(rules);
-  state.deadline = round.deadline;
-  state.autoCloseAt = round.deadline;
-  state.practiceLockUntil = round.deadline;
+  startGuessing(state, rules, now);
   return false;
 }
 
