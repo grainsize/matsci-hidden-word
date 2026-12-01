@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {seed, vocabulary, concept, candidates} = require('./vocabulary.cjs');
-const {calculate, similarity} = require('./engine.cjs');
+const {calculate, domainScore, similarity} = require('./engine.cjs');
 
 test('registered Korean, English and acronym aliases resolve to one concept', () => {
   assert.equal(concept('전위', seed).key, concept('  Dislocation ', seed).key);
@@ -81,6 +81,24 @@ test('grain refinement is related to strength, especially yield strength', async
   assert.equal(await score('결정립미세화', '항복강도'), 88);
   assert.equal(await score('결정립미세화', '홀페치 관계'), 92);
   assert.equal(await score('결정립미세화', 'Grain refinement'), 100);
+});
+
+test('all 180 answers have domain context and require evidence for an 85% hint', () => {
+  const pool = seed.filter(word => word.eligible);
+  assert.equal(pool.length, 180);
+  const concepts = seed.map(word => concept(word.ko, seed));
+  const unrelated = concept('커피', seed);
+  for (const word of pool) {
+    const answer = concept(word.ko, seed);
+    const neighbors = concepts.filter(term => term.key !== answer.key &&
+      term.groups.some(group => answer.groups.includes(group)));
+    assert(neighbors.length, word.ko);
+    assert(domainScore(answer, neighbors[0], 0) >= 58);
+    assert.equal(domainScore(answer, unrelated, 94), 84.9);
+  }
+  const diffusion = concept('확산', seed);
+  const vacancy = concept('공공', seed);
+  assert.equal(domainScore(diffusion, vacancy, 40), domainScore(vacancy, diffusion, 40));
 });
 
 test('85% and the tenth hint close hints while leaving guesses open', () => {

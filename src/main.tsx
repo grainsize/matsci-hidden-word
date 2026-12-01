@@ -148,50 +148,127 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
   </details>
 }
 
-function ScoreTutorial() {
+const rehearsalProblems = [
+  {answer: '적층결함', clues: ['결정면', '부분전위', '적층결함에너지']},
+  {answer: '나선전위', clues: ['선결함', '전위선', '버거스벡터']},
+  {answer: '버거스벡터', clues: ['슬립', '전위', '격자변위']},
+  {answer: '쌍정', clues: ['결정면', '대칭', '쌍정계면']},
+  {answer: '석출상', clues: ['시효', '과포화고용체', '석출']},
+  {answer: '가공경화', clues: ['소성변형', '전위밀도', '전위집적']},
+  {answer: '결정립미세화', clues: ['강도', '항복강도', '홀페치관계']},
+  {answer: '마르텐사이트', clues: ['담금질', '급랭', '무확산변태']}
+]
+const cleanTerm = (word: string) => word.normalize('NFKC').toLowerCase().replace(/\s+/gu, '')
+
+function Rehearsal({id, disabled}: {id: string; disabled: boolean}) {
   const [round, setRound] = useState(1)
   const [attempt, setAttempt] = useState(1)
-  const [host, setHost] = useState(0)
-  const [guesser, setGuesser] = useState(0)
-  const [finished, setFinished] = useState(false)
+  const [phase, setPhase] = useState<'ready' | 'hint' | 'guess' | 'done'>('ready')
+  const [problem, setProblem] = useState(rehearsalProblems[0])
+  const [hints, setHints] = useState<Hint[]>([])
+  const [guesses, setGuesses] = useState<string[]>([])
+  const [hintStart, setHintStart] = useState(0)
+  const [scores, setScores] = useState([0, 0])
+  const [word, setWord] = useState('')
   const [feedback, setFeedback] = useState('')
-  const boost = round === 2 ? 2 : 1
+  const action = useAction(id)
+  const virtualHost = round === 1
+  const host = round
+  const guesser = virtualHost ? 2 : 1
+  const hasNewHint = hints.length > hintStart
+  const locked = disabled || action.pending
 
-  function reset(number: number) {
-    setRound(number)
+  function start() {
+    if (virtualHost) setProblem(rehearsalProblems[Math.floor(Math.random() * rehearsalProblems.length)])
     setAttempt(1)
-    setHost(0)
-    setGuesser(0)
-    setFinished(false)
+    setHints([])
+    setGuesses([])
+    setHintStart(0)
+    setWord('')
     setFeedback('')
+    action.setError('')
+    setPhase('hint')
   }
 
-  function submit(correct: boolean) {
-    if (correct) {
-      setGuesser(guesser + boost)
-      setFeedback(`정답을 맞힌 추리 조가 ${boost}점을 얻었습니다. 라운드가 끝났습니다.`)
-      setFinished(true)
-    } else {
-      const bonus = attempt * boost
-      setHost(host + bonus)
-      setFeedback(`추리 조는 0점, 출제 조는 ${bonus}점을 얻었습니다.`)
-      if (attempt === 3) setFinished(true)
-      else setAttempt(attempt + 1)
+  async function publishHint() {
+    const clue = virtualHost ? problem.clues[attempt - 1] : word.trim()
+    if (!clue || hints.some(hint => cleanTerm(hint.word) === cleanTerm(clue))) {
+      action.setError('새로운 힌트를 입력하세요.')
+      return
+    }
+    const result = await action.run<{score: number}>('practice', {base: problem.answer, word: clue})
+    if (!result) return
+    if (result.score === 100) {
+      action.setError('정답과 같은 단어는 힌트로 낼 수 없습니다.')
+      return
+    }
+    setHints(previous => [...previous, {word: clue, score: result.score}])
+    setWord('')
+    if (virtualHost || result.score >= 85 || hints.length + 1 - hintStart >= 10) setPhase('guess')
+  }
+
+  async function submitGuess() {
+    // The virtual guesser uses public clues and excludes earlier guesses.
+    const candidates = rehearsalProblems.filter(item => !guesses.includes(item.answer))
+    const matches = (item: typeof problem) => hints.filter(hint => item.clues.some(clue => cleanTerm(clue) === cleanTerm(hint.word))).length
+    const guess = virtualHost ? word.trim() : candidates.sort((a, b) => matches(b) - matches(a))[0]?.answer
+    if (!guess) return
+    const result = await action.run<{score: number}>('practice', {base: problem.answer, word: guess})
+    if (!result) return
+    const correct = result.score === 100
+    const points = (correct ? 1 : attempt) * (round === 2 ? 2 : 1)
+    const team = correct ? guesser : host
+    setScores(previous => previous.map((score, index) => index + 1 === team ? score + points : score))
+    setGuesses(previous => [...previous, guess])
+    setFeedback(`${guesser}조 제출 ‘${guess}’ · ${correct ? '정답' : '오답'} · ${team}조 +${points}점`)
+    setWord('')
+    if (correct || attempt === 3) setPhase('done')
+    else {
+      setAttempt(attempt + 1)
+      setHintStart(hints.length)
+      setPhase('hint')
     }
   }
 
-  return <Panel title="점수 판정 체험" className="training-panel">
-    <label>체험할 라운드<select value={round} onChange={event => reset(Number(event.target.value))}>
-      {[1, 2, 3].map(number => <option key={number} value={number}>{number}라운드{number === 2 ? ' · 승점 두 배' : ''}</option>)}
-    </select></label>
-    <p>출제 조가 유효한 힌트를 제출했다고 가정하고, 두 결과를 눌러보세요.</p>
-    <p className="phase-label">{finished ? '라운드 종료' : `${attempt}차 추리`} · 출제 조 {host}점 · 정답 조 {guesser}점</p>
-    <div className="row">
-      <button type="button" className="primary" disabled={finished} onClick={() => submit(true)}>정답을 맞힌 조가 있음</button>
-      <button type="button" disabled={finished} onClick={() => submit(false)}>아무도 못 맞힘</button>
-      <button type="button" onClick={() => reset(round)}>다시 체험</button>
-    </div>
+  return <Panel title="1조·2조 실전 예행연습" className="training-panel">
+    <p>{virtualHost ? '가상 1조가 출제합니다. 직접 2조의 답을 제출하세요.' : '직접 2조의 문제를 출제하세요. 가상 1조가 공개 힌트를 보고 추리합니다.'}</p>
+    <p className="phase-label">{round}라운드 · {attempt}차 · 1조 {scores[0]}점 · 2조 {scores[1]}점</p>
+    {phase === 'ready' && <>
+      {!virtualHost && <label>2조 정답<select value={problem.answer} onChange={event => {
+        const next = rehearsalProblems.find(item => item.answer === event.target.value)
+        if (next) setProblem(next)
+      }}>{rehearsalProblems.map(item => <option key={item.answer}>{item.answer}</option>)}</select></label>}
+      <button className="primary" disabled={locked} onClick={start}>{host}조 문제 출제 시작</button>
+    </>}
+    {!virtualHost && phase !== 'ready' && <p>우리 조 정답 <strong>{problem.answer}</strong></p>}
+    {hints.map(hint => <Meter key={hint.word} {...hint}/>)}
+    {phase === 'hint' && (virtualHost
+      ? <button className="primary" disabled={locked} onClick={() => void publishHint()}>1조 힌트 공개</button>
+      : <form className="row" onSubmit={event => {event.preventDefault(); void publishHint()}}>
+        <label className="grow">공개할 힌트<input value={word} maxLength={80} required onChange={event => setWord(event.target.value)}/></label>
+        <button className="primary" disabled={locked || !word.trim()}>힌트 제출</button>
+        <button type="button" disabled={locked || !hasNewHint} onClick={() => {setWord(''); setPhase('guess')}}>1조 추리 시작</button>
+      </form>)}
+    {phase === 'guess' && (virtualHost
+      ? <form className="row" onSubmit={event => {event.preventDefault(); void submitGuess()}}>
+        <label className="grow">2조 정답 입력<input value={word} maxLength={80} required onChange={event => setWord(event.target.value)}/></label>
+        <button className="primary" disabled={locked || !word.trim()}>답 제출</button>
+      </form>
+      : <button className="primary" disabled={locked} onClick={() => void submitGuess()}>가상 1조 답안 확인</button>)}
+    {action.pending && <p role="status">유사도 확인 중…</p>}
+    <Notice message={action.error}/>
     {feedback && <p className="status-callout" role="status">{feedback}</p>}
+    {phase === 'done' && <>
+      <p>라운드 종료 · 정답 <strong>{problem.answer}</strong></p>
+      <button className="primary" disabled={locked} onClick={() => {
+        setPhase('ready')
+        setFeedback('')
+        setHints([])
+        setAttempt(1)
+        if (virtualHost) setRound(2)
+        else {setRound(1); setScores([0, 0])}
+      }}>{virtualHost ? '2라운드 · 내가 출제하기' : '예행연습 다시 시작'}</button>
+    </>}
   </Panel>
 }
 
@@ -359,7 +436,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
         : <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>}
       <RulesGuide expanded={state.stage === 0}/>
       {state.stage <= 2 && <Practice key={state.stage === 2 ? 2 : 1} id={id} uid={user.uid} disabled={disabled} mock={state.stage === 2}/>}
-      {state.stage === 2 && <ScoreTutorial/>}
+      {state.stage === 2 && <Rehearsal id={id} disabled={disabled}/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
       {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
       {state.stage === 4 && <>

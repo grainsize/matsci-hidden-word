@@ -45,6 +45,16 @@ function calculate(a, b) {
   return Math.round(Math.max(0, Math.min(99.9, (cosine - 0.78) / 0.155 * 100)) * 10) / 10;
 }
 
+function domainScore(a, b, modelScore) {
+  const directlyRelated = a.related?.some(label => b.labels?.includes(label))
+    || b.related?.some(label => a.labels?.includes(label));
+  if (directlyRelated) return Math.max(86, Math.min(95, modelScore));
+
+  const sharedGroup = a.groups?.some(group => b.groups?.includes(group));
+  if (sharedGroup) return Math.max(58, Math.min(95, modelScore));
+  return Math.min(84.9, modelScore);
+}
+
 async function cached(ref, produce, field) {
   const key = ref.path;
   if (!pending.has(key)) {
@@ -64,11 +74,12 @@ async function similarity(db, a, b) {
   const reviewed = reviewedScores.get([a.key, b.key].sort().join(':'));
   if (reviewed !== undefined) return reviewed;
   const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
-  return cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {
+  const modelScore = await cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {
     const vectors = await Promise.all([a, b].map((term, i) =>
       cached(db.collection('embeddings').doc(keys[i]), () => embed(term.text), 'vector')));
     return calculate(...vectors);
   }, 'score');
+  return domainScore(a, b, modelScore);
 }
 
-module.exports = {embed, calculate, similarity, version};
+module.exports = {embed, calculate, similarity, domainScore, version};

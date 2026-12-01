@@ -3,6 +3,14 @@ const path = require('node:path');
 
 const normalize = value => value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, '');
 const labels = word => [word.ko, word.en, ...word.aliases];
+const conceptGroups = new Map();
+fs.readFileSync(path.join(__dirname, 'concept-groups.txt'), 'utf8').trim().split('\n')
+  .forEach((line, group) => {
+    for (const label of line.split('|').map(normalize)) {
+      if (!conceptGroups.has(label)) conceptGroups.set(label, []);
+      conceptGroups.get(label).push(group);
+    }
+  });
 const answerPool = new Set(fs.readFileSync(path.join(__dirname, 'answer-pool.txt'), 'utf8').trim().split(/[|\n]/));
 const seed = fs.readFileSync(path.join(__dirname, 'vocabulary.txt'), 'utf8').trim().split('\n')
   .filter(line => line.trim())
@@ -64,7 +72,13 @@ function concept(value, words) {
   const free = value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
   const word = words.find(w => labels(w).some(label => normalize(label) === key));
   return word
-    ? {key: word.id, text: [word.ko, word.en, word.definition, ...word.related].filter(Boolean).join('. ')}
+    ? {
+      key: word.id,
+      text: [word.ko, word.en, word.definition, ...word.related].filter(Boolean).join('. '),
+      labels: labels(word).map(normalize),
+      related: word.related.map(normalize),
+      groups: conceptGroups.get(normalize(word.ko)) || []
+    }
     : {key: `free:${free}`, text: free};
 }
 
