@@ -13,8 +13,7 @@ const defaults = {
   stop: 70,
   cooldown: 3,
   fields: [],
-  levels: [1, 2, 3],
-  codes: true
+  levels: [1, 2, 3]
 };
 const blankScore = () => ({points: 0, correct: 0, wrong: 0});
 const scoreboard = () => Object.fromEntries(teams.map(team => [team, blankScore()]));

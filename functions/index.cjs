@@ -5,7 +5,7 @@ const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {existsSync, readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {randomUUID, randomBytes, createHash, timingSafeEqual} = require('node:crypto');
+const {randomUUID, randomBytes, createHash} = require('node:crypto');
 const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
@@ -120,8 +120,7 @@ function readRoster(input) {
       const key = normalize(name);
       if (seen.has(key)) reject('같은 이름이 두 번 등록되어 있습니다.');
       seen.add(key);
-      const code = randomBytes(5).toString('hex');
-      return {id: randomUUID(), name, key, team: String(index + 1), code};
+      return {id: randomUUID(), name, key, team: String(index + 1)};
     });
   });
 }
@@ -165,18 +164,18 @@ async function create(req) {
   }
   const previous = source ? (await references(source.id).roster.get()).data()?.members : null;
   if (source && !previous?.length) reject('실전 명단을 불러오지 못했습니다.');
-  const roster = source ? previous : readRoster(groupFile);
+  const roster = source ? previous.map(({id, name, key, team}) => ({id, name, key, team})) : readRoster(groupFile);
   const id = randomBytes(8).toString('hex');
   const r = references(id);
-  const settings = {rules: {...defaults, codes: !demo}, selected: {}, leaders: {}, archive: [], engine: version};
+  const settings = {rules: {...defaults}, selected: {}, leaders: {}, archive: [], engine: version};
   const batch = db.batch();
   batch.create(r.session, fresh(Date.now() + 1000 * defaults.stageSeconds[0], demo));
   if (!demo) batch.set(entryRef, {id});
   batch.create(r.control, settings);
-  batch.create(r.roster, {members: source ? roster : roster.map(({code, ...student}) => ({...student, codeHash: digest(code)}))});
+  batch.create(r.roster, {members: roster});
   for (const team of teams) batch.create(r.team(team), teamView(settings, roster, team));
   await batch.commit();
-  return {id, codes: demo || source ? [] : roster.map(({name, team, code}) => ({name, team, code}))};
+  return {id};
 }
 
 function settingsFrom(input) {
@@ -201,8 +200,7 @@ function settingsFrom(input) {
     maxHints, minHints: number(input.minHints, 0, maxHints), stop: number(input.stop, 1, 100),
     cooldown: number(input.cooldown, 1, 60),
     fields: [...new Set(input.fields.map(value => short(value, 100)))],
-    levels: [...new Set(input.levels.map(value => number(value, 1, 3)))].sort(),
-    codes: input.codes !== false
+    levels: [...new Set(input.levels.map(value => number(value, 1, 3)))].sort()
   };
 }
 
@@ -272,10 +270,10 @@ async function command(req) {
         rooms.flatMap(room => room.roster).filter(member => member.uid).forEach(member => tx.delete(r.member(member.uid)));
         settings.leaders = {};
         tx.set(r.control, settings);
-        tx.set(r.roster, {members: roster.map(({code, ...student}) => ({...student, codeHash: digest(code)}))});
+        tx.set(r.roster, {members: roster});
         teams.forEach(team => tx.set(r.team(team), teamView(settings, roster, team)));
       });
-      return {codes: roster.map(({name, team, code}) => ({name, team, code}))};
+      return {ok: true};
     }
     if (p.words == null) return {words: (await r.vocab.get()).data()?.words || seed};
     let words;
@@ -362,13 +360,11 @@ async function command(req) {
       const student = member
         ? roster.members.find(entry => entry.id === member.id)
         : action === 'join' && roster.members.find(entry => entry.key === normalize(short(p.name, 40)));
-      if (!student || state.stage === 5 && !member) reject('이름과 개인 코드를 확인하세요.', 'permission-denied');
+      if (!student || state.stage === 5 && !member) reject('명단에 등록된 이름을 확인하세요.', 'permission-denied');
       const room = (await tx.get(r.team(student.team))).data();
       const profile = room.roster.find(entry => entry.id === student.id);
       if (!member) {
-        const supplied = typeof p.code === 'string' && p.code.length <= 64 ? digest(p.code.trim().toLowerCase()) : digest('');
-        if ((config.rules.codes && !timingSafeEqual(Buffer.from(student.codeHash), Buffer.from(supplied))) || profile.uid)
-          reject('이름과 개인 코드를 확인하세요. 이미 접속한 경우 교수자에게 문의하세요.', 'permission-denied');
+        if (profile.uid) reject('이 이름으로 이미 접속했습니다. 교수자에게 문의하세요.', 'permission-denied');
         tx.set(r.member(uid), {id: student.id, name: student.name, team: student.team});
       }
       profile.uid = uid;

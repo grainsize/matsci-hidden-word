@@ -87,7 +87,7 @@ summary {cursor:pointer; font-weight:700}
 .guess-line {display:flex; justify-content:space-between; gap:.7rem; flex-wrap:wrap; overflow-wrap:anywhere}
 .qr {background:white; border-radius:.38rem; width:min(160px,100%); display:block}
 .share-url {overflow-wrap:anywhere}
-.winner {border-color:#477d79; text-align:center; animation:arrive .5s ease-out}
+.winner {border-color:#6eaa9d; text-align:center; animation:arrive .5s ease-out}
 .winner strong {font-size:clamp(2rem,6vw,4.4rem); color:var(--green)}
 @keyframes arrive {from {transform:translateY(.35rem);opacity:.5} to {transform:translateY(0);opacity:1}}
 .projector {max-width:1480px}
@@ -100,83 +100,111 @@ summary {cursor:pointer; font-weight:700}
 
 :root {
   font-family: "Pretendard", "Noto Sans KR", system-ui, sans-serif;
-  color: #f6eee1;
-  background: #110f11;
-  --panel: #1c181b;
-  --border: #4a3938;
-  --muted: #c6b6aa;
-  --cyan: #e4bf82;
-  --green: #afd397;
+  color: #f3eff4;
+  background: #100b13;
+  --panel: #211622;
+  --border: #513747;
+  --muted: #c7b7c6;
+  --cyan: #f1bcc8;
+  --green: #abdfd2;
 }
 body {
   background:
-    radial-gradient(ellipse at 77% 0%, #45242b 0%, transparent 42%),
-    repeating-linear-gradient(115deg, transparent 0 27px, #f2d7a404 27px 28px),
-    #110f11;
+    radial-gradient(ellipse at 70% 0%, #3f1a34 0%, transparent 50%),
+    radial-gradient(ellipse at 4% 32%, #1c1426 0%, transparent 50%),
+    #100b13;
 }
-.header {border-color:#6b4c42; margin-bottom:clamp(1.25rem,3vw,2.5rem)}
-.brand {color:#f6eee1; letter-spacing:.13em}
-.mark {border-radius:0; transform:rotate(-8deg); color:#211519; background:#e4bf82}
-.header nav a {color:#e7d5c6; text-decoration:none}
+.header {border-color:#664758; margin-bottom:clamp(1.25rem,3vw,2.5rem)}
+.brand {color:#f3eff4; letter-spacing:.12em}
+.mark {
+  border-radius:0; transform:rotate(-8deg); color:#241222;
+  background:linear-gradient(155deg,#faf0f5,#be8ea5 58%,#f8d5dc);
+  border:1px solid #e9c1d4;
+}
+.header nav a {color:#e7d8e1; text-decoration:none}
 .header nav a:hover {color:var(--cyan); text-decoration:underline}
-h1 {font-family:"Baskerville", "Georgia", "Noto Serif KR", serif; font-weight:700; letter-spacing:-.04em}
-.entrance {max-width:820px}
-.entry-hero {position:relative; isolation:isolate; overflow:hidden; min-height:220px; align-content:center; padding:2rem clamp(1.15rem,5vw,3rem); border:1px solid #7d5748; background:linear-gradient(110deg,#1b151b 0%,#291821 72%,#442430 100%)}
-.entry-hero::after {
-  content:""; position:absolute; z-index:-1; right:-3%; top:50%; width:290px; height:290px;
-  transform:translateY(-50%) rotate(45deg); border:1px solid #8c6355;
-  background:repeating-linear-gradient(0deg,transparent 0 16px,#a975601f 16px 17px);
-  box-shadow:0 0 0 16px #36232a,0 0 0 17px #68423f,inset 0 0 0 20px #2a1b22;
+h1 {font-family:"Baskerville","Georgia","Noto Serif KR",serif; font-weight:700; letter-spacing:-.035em}
+.entrance {width:100%; max-width:1040px; margin-inline:auto}
+.entry-hero {
+  display:grid; gap:1rem; align-content:center; min-height:clamp(240px,38vw,375px);
+  padding:clamp(1.1rem,5vw,3.5rem);
+  border:1px solid #87596d;
+  background:
+    linear-gradient(90deg,#150e1b 0%,#160b1970 47%,transparent 77%),
+    url('./assets/alloy-chamber.webp') right center / cover no-repeat,
+    #261525;
+  box-shadow:inset 0 -18px 36px #170b17aa,0 12px 38px #08050966;
 }
-.entry-hero h1 {font-size:clamp(2.65rem,8vw,5.6rem); line-height:.94; text-shadow:0 3px 12px #140d14}
-.entry-hero p:not(.kicker) {color:#eddace; max-width:30ch}
-.panel {border-radius:.25rem; background:linear-gradient(150deg,#211a1f,#181518); border-color:var(--border)}
-.panel h2 {color:#f3dfc2}
-.entry-panel,.training-panel {border-top:2px solid #ad805d}
-.guide {background:#1e181a; border:1px solid var(--border); padding:.9rem 1.05rem; border-radius:.25rem}
-.guide summary {color:#f1d4a7}
+.entry-hero .kicker {color:#f2beca; font-size:clamp(.68rem,1.6vw,.9rem)}
+.entry-hero h1 {
+  font-size:clamp(2.15rem,7vw,5.6rem); line-height:.96; color:#f5edf1;
+  text-shadow:0 2px 1px #645264,0 5px 16px #130a15;
+}
+.entry-hero h1 span {display:block; color:#ead8e5; font-size:.83em; margin-top:.12em}
+.panel {
+  border-radius:.3rem; background:linear-gradient(150deg,#251929,#19131d);
+  border-color:var(--border);
+}
+.panel h2 {color:#f6e8f0}
+.entry-panel {border-top:2px solid #c48da6}
+.guide {background:#201724; border:1px solid var(--border); padding:.9rem 1.05rem; border-radius:.3rem}
+.guide summary,.dictionary summary {color:#f4ccd9}
 .guide-steps {padding-left:1.3rem; display:grid; gap:.7rem}
 .guide-steps li {padding-left:.25rem}
 .guide-steps span {display:block; color:var(--muted)}
-input,select {background:#130f13; border-color:#76544b; border-radius:.2rem}
-button,.button {background:#332229; border-color:#79584d; border-radius:.2rem; color:#f6ead9}
-button.primary,.button.primary {background:#e4bf82; color:#2a171b; border-color:#e4bf82}
-button.primary:not(:disabled):hover,.button.primary:hover {background:#f5d59e}
-.arena-title h1 {color:#f4e3cc}
-.clock {min-width:7rem; padding:.55rem .8rem; background:#2a1921; border:1px solid #7b5444}
-.secret {letter-spacing:.14em; background:#21141d; border-color:#81514d}
-.tag {background:#3b262d; color:#eecda6}
-.ranking .mine {background:#3b272d; border-radius:.2rem}
-.track {background:#372731; height:.42rem}
-.track span {background:linear-gradient(90deg,#a46355,#e4bf82)}
-.high .track span {background:linear-gradient(90deg,#849549,#b8dca1)}
-@media(max-width:520px) {
-  .entry-hero::after {opacity:.42; right:-37%}
-  .entry-hero h1 {font-size:clamp(2.4rem,10vw,3.6rem)}
+label {color:#ecdeea}
+input,select {background:#170f1c; border-color:#76536c; border-radius:.26rem}
+input::placeholder {color:#bcabbc}
+button,.button {background:#362439; border-color:#79536d; border-radius:.26rem; color:#f6edf5}
+button.primary,.button.primary {
+  background:linear-gradient(135deg,#f1dce4,#d596af);
+  color:#241021; border-color:#eac5d5;
 }
-.status-callout {border:1px solid #718255; border-left:3px solid #afd397; background:#232a1c; color:#d8ebc7; padding:.65rem .8rem}
+button.primary:not(:disabled):hover,.button.primary:hover {background:#fae6ee}
+.arena-title {
+  padding:clamp(.65rem,2vw,1.1rem);
+  border-bottom:1px solid #87596d;
+  background:linear-gradient(110deg,#2d1c32,#1e1428);
+}
+.arena-title h1 {color:#f7eaf3}
+.clock {min-width:6rem; padding:.45rem .65rem; background:#1a1020; border:1px solid #805a74}
+.secret {letter-spacing:.12em; background:#1d1223; border-color:#885570}
+.tag {background:#402941; color:#f1d3e3}
+.ranking .mine {background:#3c2840; border-radius:.2rem}
+.track {background:#3e2d42; height:.52rem}
+.track span {background:linear-gradient(90deg,#b45b87,#f1bcc8)}
+.high .track span {background:linear-gradient(90deg,#60988e,#b1e5d6)}
+@media(max-width:520px) {
+  .entry-hero {
+    background-position:center,67% center,center;
+    background-image:linear-gradient(90deg,#130c19e8,#150d1a55),url('./assets/alloy-chamber.webp');
+  }
+  .entry-hero h1 {font-size:clamp(2.1rem,10vw,3.4rem)}
+  .clock {min-width:5rem}
+}
+.status-callout {border:1px solid #568378; border-left:3px solid #abdfd2; background:#192b29; color:#d8eee7; padding:.65rem .8rem}
 .host-picks {display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:.65rem}
-.training-panel button[aria-pressed="true"] {background:#e4bf82; color:#2a171b}
+.training-panel button[aria-pressed="true"] {background:#efc3d3; color:#251324}
 .stage-strip {display:flex; flex-wrap:wrap; gap:.42rem; list-style:none; padding:0}
 .stage-strip li {padding:.32rem .52rem; color:var(--muted); border:1px solid var(--border); font-size:.875rem}
-.stage-strip [aria-current="step"] {background:#e4bf82; color:#2a171b; font-weight:750; border-color:#e4bf82}
-.phase-label {color:#f0d3a6; padding:.5rem .65rem; background:#39272e; font-weight:700}
-.phase-panel {display:grid; gap:.65rem; padding:.8rem; background:#35212a; border:1px solid #7f5652; color:#f5e3d0}
-.phase-panel[data-phase="guess"] {background:#25291e; border-color:#79855e; color:#dfebcd}
+.stage-strip [aria-current="step"] {background:#efc3d3; color:#251324; font-weight:750; border-color:#efc3d3}
+.phase-label {color:#f0d3a6; padding:.5rem .65rem; background:#34223c; font-weight:700}
+.phase-panel {display:grid; gap:.65rem; padding:.8rem; background:#332137; border:1px solid #7f5777; color:#f5e3d0}
+.phase-panel[data-phase="guess"] {background:#1d2c2c; border-color:#5b857e; color:#d9eee8}
 .phase-panel p {color:var(--muted)}
 .phase-steps {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; list-style:none; padding:0}
-.phase-steps li {text-align:center; padding:.25rem; border:1px solid #7f5652; color:var(--muted)}
-.phase-steps [aria-current="step"] {background:#e4bf82; color:#211519; font-weight:750}
-.phase-panel[data-phase="guess"] .phase-steps li {border-color:#79855e}
-.phase-panel[data-phase="guess"] .phase-steps [aria-current="step"] {background:#c0d39c; color:#1d2617}
-.dictionary,.dictionary-rule {background:#20191e; border:1px solid var(--border); border-radius:.25rem; padding:.9rem 1rem}
-.dictionary summary {color:#f1d4a7}
+.phase-steps li {text-align:center; padding:.25rem; border:1px solid #7f5777; color:var(--muted)}
+.phase-steps [aria-current="step"] {background:#efc3d3; color:#211519; font-weight:750}
+.phase-panel[data-phase="guess"] .phase-steps li {border-color:#5b857e}
+.phase-panel[data-phase="guess"] .phase-steps [aria-current="step"] {background:#b1e5d6; color:#122622}
+.dictionary,.dictionary-rule {background:#211725; border:1px solid var(--border); border-radius:.25rem; padding:.9rem 1rem}
+.dictionary summary {color:#f4ccd9}
 .dictionary summary .tag {margin-left:.4rem}
 .dictionary-entries {display:grid; gap:.55rem; padding:0; list-style:none}
-.dictionary-entries li {display:grid; gap:.28rem; padding:.65rem .7rem; background:#171317; border:1px solid var(--border)}
+.dictionary-entries li {display:grid; gap:.28rem; padding:.65rem .7rem; background:#19121e; border:1px solid var(--border)}
 .dictionary-entries small {color:var(--muted)}
 .dictionary-entries .between {flex-wrap:wrap; gap:.35rem .65rem}
-.dictionary-rule {display:grid; gap:.4rem; border-left:3px solid #ad805d}
+.dictionary-rule {display:grid; gap:.4rem; border-left:3px solid #b384a2}
 .dictionary-rule p {color:var(--muted)}
 .dictionary-rule .status-callout button {margin-top:.45rem}
 

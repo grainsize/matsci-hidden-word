@@ -4,7 +4,7 @@ import { onIdTokenChanged, signInAnonymously, signInWithEmailAndPassword, signOu
 import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
-import type { Code, Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
+import type { Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
@@ -245,9 +245,15 @@ function GuessLine({guess}: {guess: Guess}) {
   return <p className="guess-line"><b>{teamLabel(guess.team)}</b> {guess.guess} <span className={guess.correct ? 'online' : 'muted'}>{guess.correct ? '정답' : '오답'} · {guess.points}점</span></p>
 }
 
+function EntryHero() {
+  return <div className="entry-hero">
+    <p className="kicker">재료과학 단어 유사도 게임</p>
+    <h1>MATSCI<span>HIDDEN WORD</span></h1>
+  </div>
+}
+
 function Join({id, demo}: {id: string; demo: boolean}) {
   const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
-  const [code, setCode] = useState('')
   const action = useAction(id)
   async function join(e: FormEvent) {
     e.preventDefault()
@@ -255,11 +261,10 @@ function Join({id, demo}: {id: string; demo: boolean}) {
       try { await signInAnonymously(auth) }
       catch (error) { action.setError(optionalMessage(error)); return }
     }
-    await action.run('join', {name, code})
+    await action.run('join', {name})
   }
-  return <Panel title="학생 로그인"><form className="formgrid" onSubmit={join}>
+  return <Panel title="학생 로그인" className="entry-panel"><form className="formgrid" onSubmit={join}>
     <label>이름<input autoComplete="off" placeholder={demo ? '등록한 연습 이름 또는 테스트 이름' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
-    {!demo && <label>개인 코드<input autoComplete="off" placeholder="교수자가 제공한 코드" maxLength={64} value={code} onChange={e => setCode(e.target.value)}/></label>}
     <button className="primary" disabled={action.pending || !name.trim()}>로그인</button>
   </form><Notice message={action.error}/>
   {demo && <p className="muted">교수자가 등록한 연습 이름으로 입장할 수 있습니다. 기본 테스트 이름은 ‘테스트 3-1’처럼 조 번호와 조원 번호를 붙여 입력합니다.</p>}
@@ -279,7 +284,7 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
     const timer = setInterval(ping, 35000 + Math.random()*12000)
     return () => clearInterval(timer)
   }, [id, member?.id])
-  if (!member || !user) return <><Join id={id} demo={state.demo}/><RulesGuide/></>
+  if (!member || !user) return <div className="stack entrance"><EntryHero/><Join id={id} demo={state.demo}/><RulesGuide/></div>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || state.stage !== 0 && now >= state.deadline
   if (state.stage === 5) return <Result id={id} state={state} display={false}/>
@@ -348,7 +353,6 @@ function AdminAuth({user}: {user: User | null}) {
 
 function AdminHome({id}: {id: string}) {
   const [roster, setRoster] = useState<File | null>(null)
-  const [created, setCreated] = useState<{id: string; codes: Code[]}>()
   const [knownClass, setKnownClass] = useState<{id: string; stage: number} | null>()
   const [localRoster, setLocalRoster] = useState(false)
   const [lookupError, setLookupError] = useState('')
@@ -373,11 +377,10 @@ function AdminHome({id}: {id: string}) {
     try {
       const body = mode === 'reuse' ? {reuseRoster: true, preferred}
         : {roster: JSON.parse(await roster!.text())}
-      const output = await action.run<{id: string; codes: Code[]}>('create', body)
+      const output = await action.run<{id: string}>('create', body)
       if (!output) return
       localStorage.setItem('matsci-last-real', output.id)
-      if (output.codes.length) setCreated(output)
-      else location.hash = href('display', output.id)
+      location.hash = href('display', output.id)
     } catch (failure) { action.setError(optionalMessage(failure)) }
   }
 
@@ -391,7 +394,7 @@ function AdminHome({id}: {id: string}) {
 
   return <div className="stack">
     {!emulated && <Panel title="수업 시작">
-      {(knownClass || localRoster) && <button className="primary" onClick={startReal} disabled={action.pending || !!created}>수업 열기</button>}
+      {(knownClass || localRoster) && <button className="primary" onClick={startReal} disabled={action.pending}>수업 열기</button>}
       {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
       {lookupError && <Notice message={lookupError}/>}
       {knownClass === null && (localRoster
@@ -401,16 +404,13 @@ function AdminHome({id}: {id: string}) {
         <summary>{knownClass ? '새 명단으로 수업 만들기' : '첫 실전 명단 등록'}</summary>
         <div className="formgrid">
           <label>수업 명단 JSON<input type="file" accept=".json" onChange={e => setRoster(e.target.files?.[0] || null)}/></label>
-          <button onClick={()=>void create('upload')} disabled={!roster || action.pending || !!created}>명단 등록</button>
+          <button onClick={()=>void create('upload')} disabled={!roster || action.pending}>명단 등록</button>
         </div>
       </details>}
-      {created && <div className="row"><button onClick={() => saveCodes(created.codes)}>학생 개인 코드 CSV 저장</button>
-        <a className="button primary" href={href('display',created.id)}>실전 대기실 열기</a></div>}
     </Panel>}
     <Notice message={action.error}/>
   </div>
 }
-const saveCodes = (codes: Code[]) => download('개인-입장-코드.csv', csv([['이름','조','개인 코드'], ...codes.map(c => [c.name,c.team,c.code])]), 'text/csv;charset=utf-8')
 
 function Shares({id, open}: {id: string; open: boolean}) {
   const entry = useAction(id)
@@ -449,7 +449,6 @@ function Settings({rules, action, legacy}: {rules: Rules; action: Action; legacy
       {legacy && edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       <label className="wide">포함할 분야, 쉼표로 구분<input placeholder="비워두면 전체 분야" value={fields} onChange={e=>setFields(e.target.value)}/></label>
       <fieldset className="row wide"><legend>난이도</legend>{[1,2,3].map(level=><label key={level} className="check"><input type="checkbox" checked={edit.levels.includes(level)} onChange={e=>setEdit({...edit,levels:e.target.checked?[...edit.levels,level]:edit.levels.filter(v=>v!==level)})}/>{level}</label>)}</fieldset>
-      <label className="check wide"><input type="checkbox" checked={edit.codes} onChange={e=>setEdit({...edit,codes:e.target.checked})}/>개인 코드 필수</label>
       <button className="primary" disabled={action.pending}>설정 저장</button>
     </form>
   </details>
@@ -532,7 +531,6 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const [points, setPoints] = useState('0')
   const [file, setFile] = useState<File | null>(null)
   const [newRoster, setNewRoster] = useState<File | null>(null)
-  const [codes, setCodes] = useState<Code[]>([])
   const [message, setMessage] = useState('')
   async function exportResults(format: string) {
     const result = await action.run<{state: State; rounds: Live[]}>('export')
@@ -553,10 +551,9 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       const selected = type === 'vocab' ? file : newRoster
       if (!selected) return
       const raw = await selected.text()
-      const response = await action.run<{codes?: Code[]}>(type,type==='vocab' ? {words:parseVocabulary(raw,selected.name)} : {roster:JSON.parse(raw)})
+      const response = await action.run(type,type==='vocab' ? {words:parseVocabulary(raw,selected.name)} : {roster:JSON.parse(raw)})
       if (response) {
-        setCodes(response.codes || [])
-        setMessage(type==='vocab' ? '용어집을 저장했습니다.' : '새 명단과 입장 코드를 만들었습니다.')
+        setMessage(type==='vocab' ? '용어집을 저장했습니다.' : '새 명단을 등록했습니다.')
       }
     } catch (failure) { action.setError(optionalMessage(failure)) }
   }
@@ -610,7 +607,6 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       {state.stage === 0 && <details><summary>학생 명단 · 용어집</summary>
         <label>명단 JSON<input type="file" accept=".json" onChange={e=>setNewRoster(e.target.files?.[0] || null)}/></label>
         <button disabled={!newRoster || action.pending} onClick={()=>{if(confirm('명단과 현재 접속을 교체할까요?')) void importFile('manageRoster')}}>명단 교체</button>
-        {!!codes.length && <button onClick={()=>saveCodes(codes)}>새 입장 코드 저장</button>}
         <label>용어집 CSV 또는 JSON<input type="file" accept=".json,.csv" onChange={e=>setFile(e.target.files?.[0] || null)}/></label>
         <div className="row"><button disabled={!file || action.pending} onClick={()=>importFile('vocab')}>용어집 교체</button>
         <button disabled={action.pending} onClick={async()=>{const out=await action.run<{words: unknown}>('vocab');if(out) download('materials-vocabulary.json',JSON.stringify(out.words,null,2),'application/json')}}>현재 용어집 받기</button></div>
@@ -683,7 +679,7 @@ function App() {
   else if (mode === 'display' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'display') content = <AdminHome id={id}/>
   else if (needsEntry && (!id || snapshot && !state)) content = <>
-    <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
+    <EntryHero/>
     <Panel title="학생 로그인" className="entry-panel">
       <p role="status">{entryStatus === 'loading' ? '수업에 연결하는 중입니다.'
         : entryStatus === 'error' ? '수업 서버에 다시 연결하는 중입니다.'
