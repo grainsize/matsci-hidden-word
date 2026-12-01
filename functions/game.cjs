@@ -1,10 +1,13 @@
 const teams = Array.from({length: 10}, (_, i) => String(i + 1));
 const roundCount = 3;
 const guessAttempts = 3;
+const correctPoints = [3, 2, 1];
+const defaultPhaseSeconds = 120;
+const defaultRoundSeconds = defaultPhaseSeconds * (guessAttempts + 1);
 const defaultHosts = teams.slice(0, roundCount);
 const defaults = {
-  stageSeconds: [180, 300, 180, 120, 540, 120],
-  roundSeconds: 180,
+  stageSeconds: [180, 300, 180, 120, defaultRoundSeconds * roundCount, 120],
+  roundSeconds: defaultRoundSeconds,
   awards: [10, 7, 5, 2],
   wrong: 1,
   host: 10,
@@ -35,7 +38,7 @@ function startRound(number, key, rules, now, host = String(number), timedAttempt
 }
 
 const phaseLength = rules => Math.ceil(rules.roundSeconds * 1000 / (guessAttempts + 1));
-const multiplier = number => number === 2 ? 2 : 1;
+const hostMultiplier = number => number === 2 ? 2 : 1;
 
 function startGuessing(state, rules, now) {
   const round = state.round;
@@ -56,16 +59,15 @@ function recordAttemptGuess(state, history, team, guess, correct, now) {
 function resolveAttempt(state, history, rules, now, forceEnd = false) {
   const round = state.round;
   const guesses = history.guesses.filter(guess => guess.attempt === round.attempt);
-  const boost = multiplier(round.number);
   for (const guess of guesses) {
-    guess.points = guess.correct ? boost : 0;
+    guess.points = guess.correct ? (correctPoints[round.number - 1] ?? 1) : 0;
     const score = state.scores[guess.team];
     score.points += guess.points;
     score[guess.correct ? 'correct' : 'wrong']++;
     if (guess.correct) round.solved.push(guess.team);
   }
   if (!round.solved.length && !forceEnd && round.hints.length >= Math.max(1, rules.minHints)) {
-    const points = round.attempt * boost;
+    const points = round.attempt * hostMultiplier(round.number);
     round.hostPoints += points;
     state.scores[round.host].points += points;
   }

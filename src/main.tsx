@@ -114,7 +114,7 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
       <div className="secret" aria-label={r.closed && !display ? undefined : '숨겨진 단어'}>{r.closed && !display ? answer || '정답을 불러오는 중…' : '？ ？ ？ ？'}</div>
       {r.phase && !r.closed && <div className="phase-panel" data-phase={r.phase}>
         <div className="between"><strong>{r.phase === 'hint' ? '힌트 제시' : '정답 추리'}</strong>
-          {r.number === 2 && <span className="tag">승점 두 배</span>}</div>
+          {r.number > 0 && <span className="tag">정답 {Math.max(1, 4 - r.number)}점</span>}</div>
         <ol className="phase-steps" aria-label="추리 차수">{[1,2,3].map(attempt=>
           <li key={attempt} aria-current={attempt === r.attempt ? 'step' : undefined}>{attempt}차</li>)}</ol>
         <p>{r.phase === 'hint' ? `유사도 ${r.threshold ?? 85}% 이상, 제한 시간 종료 또는 힌트 한도 도달 시 추리 시작` : '각 조는 한 번 제출할 수 있습니다.'}</p>
@@ -156,9 +156,9 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 제출 한도에 도달하거나 시간이 끝나도 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다.</span></li>
+      <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 4개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 제출 한도에 도달하거나 시간이 끝나도 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다. 힌트 제시와 각 추리 차수의 기본 시간은 각각 2분입니다.</span></li>
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
-      <li><strong>배점 확인하기</strong><span>맞힌 조마다 1점, 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다. 2라운드에서는 모든 승점이 두 배입니다.</span></li>
+      <li><strong>배점 확인하기</strong><span>정답을 맞힌 각 조는 1라운드 3점, 2라운드 2점, 3라운드 1점을 받습니다. 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적되며 2라운드에는 출제 조 보너스가 두 배입니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다.</span></li>
     </ol>
   </details><SimilarityGuide/></>
 }
@@ -239,7 +239,9 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
         onClick={leader ? e => submit(e, 'suggest') : undefined}>팀에 제안</button>}
       {leader && <button className="primary" disabled={disabled || !word.trim() || action.pending}>{kind} 제출</button>}
     </form>}
-    {waitingForHints && !closed && <p className="muted">힌트가 끝나면 추리가 시작됩니다.</p>}
+    {waitingForHints && !closed && <p className="muted">출제 조가 기준을 넘기면 바로 답안 입력이 열립니다.</p>}
+    {!host && round.phase === 'guess' && canType && !disabled &&
+      <p className="status-callout" role="status">추리가 시작됐습니다. 지금 답을 제출할 수 있습니다.</p>}
     {singleDevice && !closed && <p className="status-callout">재료용어사전에서 찾은 단어를 조장에게 말로 제안하세요.</p>}
     {submitted && !closed && leader && <p className="status-callout" role="status">답이 접수됐습니다. 추리 시간이 끝나면 결과가 공개됩니다.</p>}
     {closed && <p className="muted">{room && round.solved.includes(room.team) ? '우리 조가 정답을 맞혔습니다.' : '제출이 끝났습니다.'}</p>}
@@ -504,7 +506,7 @@ function Settings({rules, action, legacy}: {rules: Rules; action: Action; legacy
   const [fields, setFields] = useState(rules.fields.join(', '))
   useEffect(()=>{setEdit(rules); setFields(rules.fields.join(', '))},[rules])
   const controls = [
-    ['roundSeconds','라운드 시간 한도(초)'], ['maxHints','차수당 최대 힌트 수'],
+    ['roundSeconds','라운드 전체 시간(초)'], ['maxHints','라운드당 최대 힌트 수'],
     ['minHints','출제 조 득점에 필요한 최소 힌트 수'], ['stop','힌트 종료 유사도(%)'],
     ['wrong','오답 감점'], ['host','출제 조 점수'], ['cooldown','정답 제출 대기(초)']
   ] as const
@@ -512,6 +514,7 @@ function Settings({rules, action, legacy}: {rules: Rules; action: Action; legacy
   return <details><summary>시간 · 배점 · 출제 범위</summary>
     <form className="formgrid" onSubmit={e=>{e.preventDefault(); void action.run('settings',{rules: {...edit,fields: fields.split(',').map(f=>f.trim()).filter(Boolean)}})}}>
       {stages.map((stage,i)=>i===2 ? null : i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
+      <p className="muted">힌트 제시와 각 추리 차수에 각각 {Math.ceil(edit.roundSeconds / 4)}초를 줍니다.</p>
       {visibleControls.map(([key,label])=><label key={key}>{label}<input type="number" min="0" required value={edit[key]} onChange={e=>setEdit({...edit,[key]:+e.target.value})}/></label>)}
       {legacy && edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       <label className="wide">포함할 분야, 쉼표로 구분<input placeholder="비워두면 전체 분야" value={fields} onChange={e=>setFields(e.target.value)}/></label>

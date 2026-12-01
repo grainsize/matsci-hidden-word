@@ -188,7 +188,7 @@ test('70% and the tenth hint close hints while leaving guesses open', () => {
 });
 
 
-test('classroom points stay private during guesses and double only in round two', () => {
+test('classroom points stay private during guesses and round two doubles the host bonus', () => {
   const state = fresh(0, true);
   state.stage = 4;
   state.round = startRound(2, 'key', defaults, 0, '6', true);
@@ -229,4 +229,23 @@ test('a host collects one, two and three points for three misses with valid hint
   closeRound(state, live, defaults);
   assert.equal(state.round.gains['9'], 6);
   assert.equal(state.round.gains['1'], 0);
+});
+
+test('each phase gets two minutes and correct guesses earn points by round', () => {
+  for (const [index, points] of [3, 2, 1].entries()) {
+    const state = fresh(0, true);
+    state.stage = 4;
+    state.round = startRound(index + 1, 'key', defaults, 0, '1', true);
+    assert.equal(state.round.deadline, 120000);
+    addHint(state.round, defaults, '힌트', defaults.stop);
+    startGuessing(state, defaults, 1000);
+    assert.equal(state.round.deadline, 121000);
+    const live = {guesses: []};
+    assert.equal(resolveAttempt(state, live, defaults, 2000), false);
+    assert.equal(state.round.deadline, 122000);
+    recordAttemptGuess(state, live, '2', '정답', true, 3000);
+    assert.equal(resolveAttempt(state, live, defaults, 4000), true);
+    closeRound(state, live, defaults);
+    assert.equal(state.round.gains['2'], points);
+  }
 });

@@ -87,6 +87,10 @@ assert.equal(lobbyPractice.score,personal.score)
 assert.equal((await publicState()).stage,0)
 assert((await room('1',leaders['1'].idToken)).roster.some(student=>student.name===demoStudentName && student.uid===leaders['1'].localId))
 await callStudent(await user(),'join',{name:demoStudentName},'PERMISSION_DENIED')
+// Give the randomly selected answers a deterministic qualifying clue for the transition check.
+const {words} = await admin('vocab')
+await admin('vocab',{words:words.map(word=>word.eligible && !word.related.includes('전위')
+  ? {...word,related:[...word.related,'전위']} : word)})
 let round
 const guess = (team, word) => callStudent(leaders[team],'guess',{round:round.key,attempt:round.attempt,word,requestId:randomUUID()})
 await stage(1)
@@ -111,7 +115,7 @@ for (const team of groups) {
 }
 assert.equal(allWords.size,40)
 const settingsDoc = await read(`${publicPath}/private/control`,adminToken)
-let rules = {...doc(settingsDoc).rules, maxHints: 1}
+let rules = {...doc(settingsDoc).rules, maxHints: 3}
 await admin('settings',{rules})
 await admin('stage',{stage:4,hostTeams:['1','1','2']},'FAILED_PRECONDITION')
 const hosts = ['1', '6', '3']
@@ -162,14 +166,23 @@ for (let number=1;number<=3;number++) {
         await callStudent(leaders[others[0]],'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
         await callStudent(leaders[host],'hint',{round:round.key,word:selected[host]},'FAILED_PRECONDITION')
       }
-      const hint = await callStudent(leaders[host],'hint',{round:round.key,word:'커피'})
-      assert(Number.isFinite(hint.score))
+      const hintDeadline = round.deadline
+      if (number === 1) {
+        const below = await callStudent(leaders[host],'hint',{round:round.key,word:'커피'})
+        assert(below.score < rules.stop)
+        assert.equal((await publicState()).round.phase,'hint')
+        await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:selected[host],requestId:randomUUID()},'FAILED_PRECONDITION')
+        await new Promise(resolve=>setTimeout(resolve,2600))
+      }
+      const hint = await callStudent(leaders[host],'hint',{round:round.key,word:'전위'})
+      assert(hint.score >= rules.stop)
       round = (await publicState()).round
+      assert(Date.now() < hintDeadline, 'Guessing opened before the hint timer expired')
     } else {
       await callStudent(leaders[host],'hint',{round:round.key,word:'우유'},'FAILED_PRECONDITION')
     }
     assert.equal(round.phase,'guess')
-    assert.equal(round.hints.length,1)
+    assert.equal(round.hints.length,number === 1 ? 2 : 1)
     assert(round.hintClosed && !round.closed)
     if (number === 1) {
       const guessingMember = students.find(student => student.team === others[0])
@@ -186,7 +199,7 @@ for (let number=1;number<=3;number++) {
   assert((await publicState()).round.closed)
   await read(`${publicPath}/reveals/${round.key}`, null, false)
   assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,selected[host])
-  assert.equal((await publicState()).round.gains[number === 3 ? host : others[0]],number === 3 ? 6 : number)
+  assert.equal((await publicState()).round.gains[number === 3 ? host : others[0]],number === 3 ? 6 : 4 - number)
   if (number < 3) await admin('next')
 }
 await admin('next',{},'FAILED_PRECONDITION')
