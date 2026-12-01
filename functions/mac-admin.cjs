@@ -1,5 +1,6 @@
 const express = require('express');
 const {timingSafeEqual} = require('node:crypto');
+const {homedir} = require('node:os');
 const {join} = require('node:path');
 const {readFileSync} = require('node:fs');
 
@@ -31,6 +32,7 @@ app.post('/mac-admin-login', express.json({limit: '1kb'}), (req, res) => {
   failed = 0;
   res.json({email: credentials.email, password: credentials.password});
 });
+process.env.MATSCI_MAC_DOWNLOADS_ROSTER = join(homedir(), 'Downloads', 'materials_teams.json');
 app.use('/command', express.json({limit: '384kb'}), require('./index.cjs').command);
 app.use(express.static(join(__dirname, '../dist')));
 app.listen(8788, '127.0.0.1', () => console.log(origin + '/#/admin'));

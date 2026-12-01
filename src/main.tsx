@@ -498,6 +498,7 @@ function AdminHome({id}: {id: string}) {
   const [demoStudentName, setDemoStudentName] = useState('')
   const [created, setCreated] = useState<{id: string; codes: Code[]}>()
   const [knownClass, setKnownClass] = useState<{id: string; stage: number} | null>()
+  const [localRoster, setLocalRoster] = useState(false)
   const [lookupError, setLookupError] = useState('')
   const preferred = localStorage.getItem('matsci-last-real') || localStorage.getItem('matsci-last-admin') || ''
   const action = useAction(id)
@@ -505,8 +506,11 @@ function AdminHome({id}: {id: string}) {
   useEffect(() => {
     if (emulated) return
     let cancelled = false
-    void invoke<{session: {id: string; stage: number} | null}>('existingClass', {preferred}).then(result => {
-      if (!cancelled) setKnownClass(result.session)
+    void invoke<{session: {id: string; stage: number} | null; localRoster: boolean}>('existingClass', {preferred}).then(result => {
+      if (!cancelled) {
+        setKnownClass(result.session)
+        setLocalRoster(result.localRoster)
+      }
     }).catch(failure => {
       if (!cancelled) setLookupError(optionalMessage(failure))
     })
@@ -543,11 +547,13 @@ function AdminHome({id}: {id: string}) {
       <p className="muted">가상 학생과 조로 예행연습합니다.</p>
     </Panel>
     {!emulated && <Panel title="실전 모드">
-      {knownClass && <button className="primary" onClick={startReal} disabled={action.pending || !!created}>실전 모드 시작</button>}
+      {(knownClass || localRoster) && <button className="primary" onClick={startReal} disabled={action.pending || !!created}>실전 모드 시작</button>}
       {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
       {lookupError && <Notice message={lookupError}/>}
-      {knownClass === null && <p>아직 등록된 실전 명단이 없습니다. 첫 수업에서 한 번만 등록하세요.</p>}
-      {knownClass !== undefined && <details open={knownClass === null || undefined}>
+      {knownClass === null && (localRoster
+        ? <p>맥에 저장된 수업 명단으로 대기실을 엽니다.</p>
+        : <p>이 맥의 다운로드 폴더에 첨부된 materials_teams.json을 저장한 뒤 새로고침하세요.</p>)}
+      {knownClass !== undefined && <details open={knownClass === null && !localRoster || undefined}>
         <summary>{knownClass ? '새 명단으로 수업 만들기' : '첫 실전 명단 등록'}</summary>
         <div className="formgrid">
           <label>수업 명단 JSON<input type="file" accept=".json" onChange={e => setRoster(e.target.files?.[0] || null)}/></label>

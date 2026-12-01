@@ -3,6 +3,8 @@ const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {cert, initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
+const {existsSync, readFileSync} = require('node:fs');
+const {join} = require('node:path');
 const {randomUUID, randomBytes, createHash, timingSafeEqual} = require('node:crypto');
 const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
@@ -136,16 +138,31 @@ async function existingClass(preferred) {
   return session ? {id: session.id, stage: session.data().stage} : null;
 }
 
+function localRosterPath() {
+  const downloads = process.env.MATSCI_MAC_DOWNLOADS_ROSTER;
+  if (!downloads || local) return null;
+  return [join(__dirname, '../.firebase/materials_teams.json'), downloads]
+    .find(file => existsSync(file)) || null;
+}
+
 async function create(req) {
   adminOnly(req);
   const demo = req.data.demo === true;
   const demoName = demo && req.data.demoStudentName ? short(req.data.demoStudentName, 40) : '테스트 1-1';
-  const groupFile = demo ? {groups: teams.map(team =>
+  let groupFile = demo ? {groups: teams.map(team =>
     Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) =>
       team === '1' && index === 0 ? demoName : `테스트 ${team}-${index + 1}`))} : req.data.roster;
   if (local && !demo) reject('로컬 테스트 환경에서는 가상 학생만 사용할 수 있습니다.');
   const source = !demo && req.data.reuseRoster === true ? await existingClass(req.data.preferred) : null;
-  if (!demo && req.data.reuseRoster === true && !source) reject('등록된 실전 명단이 없습니다.');
+  if (!demo && req.data.reuseRoster === true && !source) {
+    const file = localRosterPath();
+    if (!file) reject('맥의 다운로드 폴더에 materials_teams.json을 저장한 뒤 다시 시도하세요.');
+    try {
+      groupFile = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      reject('맥에 저장된 수업 명단 파일을 읽을 수 없습니다.');
+    }
+  }
   const previous = source ? (await references(source.id).roster.get()).data()?.members : null;
   if (source && !previous?.length) reject('실전 명단을 불러오지 못했습니다.');
   const roster = source ? previous : readRoster(groupFile);
@@ -224,7 +241,8 @@ async function command(req) {
   }
   if (action === 'existingClass') {
     adminOnly(req);
-    return {session: local ? null : await existingClass(p.preferred)};
+    const session = local ? null : await existingClass(p.preferred);
+    return {session, localRoster: !session && !!localRosterPath()};
   }
   if (action === 'create') return create(req);
   if (!validId(id)) reject('세션 주소를 확인하세요.', 'invalid-argument');
