@@ -31,6 +31,9 @@ const seed = fs.readFileSync(path.join(__dirname, 'vocabulary.txt'), 'utf8').tri
     return result;
   }, {field: '', words: []}).words;
 
+// Accept both precipitation products as one game answer while retaining both definitions.
+const precipitationProductIds = new Set(['precipitate', 'precipitated-phase']);
+
 // Keep previously displayed practice concepts out of live games as well.
 const practiceNames = [...require('./practice-examples.json'),
   '전위', '슬립', '확산', '공공', '결정립계'];
@@ -41,7 +44,7 @@ for (const word of seed) {
     aliases.forEach(label => practiceLabels.add(label));
   }
 }
-const isPracticeWord = word => labels(word).some(label => practiceLabels.has(normalize(label)));
+const isPracticeWord = word => precipitationProductIds.has(word.id) || labels(word).some(label => practiceLabels.has(normalize(label)));
 
 function vocabulary(input) {
   if (!Array.isArray(input) || input.length > 700) throw new Error('용어는 배열로 최대 700개까지 등록할 수 있습니다.');
@@ -72,7 +75,11 @@ function vocabulary(input) {
 function concept(value, words) {
   const key = normalize(value);
   const free = value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
-  const word = words.find(w => labels(w).some(label => normalize(label) === key));
+  const matches = w => labels(w).some(label => normalize(label) === key);
+  const match = words.find(matches) || seed.find(w => precipitationProductIds.has(w.id) && matches(w));
+  const word = match && precipitationProductIds.has(match.id)
+    ? words.find(w => w.id === 'precipitated-phase') || seed.find(w => w.id === 'precipitated-phase')
+    : match;
   const supplement = glossary.get(key);
   return word
     ? {

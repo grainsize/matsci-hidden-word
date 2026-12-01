@@ -106,7 +106,11 @@ test('precipitation and its products score highly without becoming equivalent', 
   assert.equal(await score('석출상', '석출'), 90);
   assert.equal(await score('Precipitation', '석출상'), 90);
   assert.equal(await score('석출', '석출물'), 90);
-  assert.equal(await score('석출상', '석출물'), 94);
+  assert.equal(await score('석출상', '석출물'), 100);
+  assert.equal(await score('석출상', '프리시피테이트'), 100);
+  assert.equal(await score('Precipitate', '석출상'), 100);
+  assert.equal(await score('프리시피테이트', '석출'), 90);
+  assert.equal(concept('프리시피테이트', seed.filter(word => word.eligible)).key, concept('석출상', seed).key);
   assert.equal(await score('석출상', 'Precipitated phase'), 100);
   assert.notEqual(concept('석출', seed).key, concept('석출상', seed).key);
 });
