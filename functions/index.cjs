@@ -165,7 +165,7 @@ function readLocalRoster() {
   return null;
 }
 
-const rehearsalLeaders = {'1': {name: '성효경', pin: '1111'}, '2': {name: '최현주', pin: '2222'}};
+const rehearsalLeaders = {'1': {name: '성효경', pin: '11111111'}, '2': {name: '최현주', pin: '22222222'}};
 const isRehearsalTeam = team => Number(team) > 2;
 const isVirtualHost = (req, state, config) => state.pairedRehearsal && req.auth.token.admin === true &&
   isRehearsalTeam(state.round?.host) && !config.leaders[state.round.host];
@@ -192,7 +192,7 @@ async function create(req) {
     ({id, name, key, team, studentNumberHash})) : readRoster(groupFile, demo);
   if (pairedRehearsal) roster = roster.map(student => {
     const leader = rehearsalLeaders[student.team];
-    const pin = leader?.name === student.name ? leader.pin : '1111';
+    const pin = leader?.name === student.name ? leader.pin : '11111111';
     return {...student, studentNumberHash: digest(`${student.id}:${pin}`)};
   });
   const id = randomBytes(8).toString('hex');
@@ -398,7 +398,7 @@ async function command(req) {
       const number = studentNumber(p.studentNumber);
       if (!student || !member && (state.stage === 5 ||
         (state.pairedRehearsal || !state.demo) &&
-        (!(state.pairedRehearsal ? /^\d{4}$/u.test(number) : validStudentNumber(number)) ||
+        (!validStudentNumber(number) ||
           student.studentNumberHash !== digest(`${student.id}:${number}`))))
         reject('명단에 등록된 이름과 학번을 확인하세요.', 'permission-denied');
       const room = (await tx.get(r.team(student.team))).data();

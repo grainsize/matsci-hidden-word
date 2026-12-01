@@ -288,7 +288,7 @@ function EntryHero() {
 }
 
 function Join({id, demo, pairedRehearsal = false}: {id: string; demo: boolean; pairedRehearsal?: boolean}) {
-  const digits = pairedRehearsal ? 4 : 8
+  const digits = 8
   const requiresNumber = !demo || pairedRehearsal
   const [name, setName] = useState(pairedRehearsal && testTeam === '1' ? '성효경'
     : pairedRehearsal && testTeam === '2' ? '최현주'
