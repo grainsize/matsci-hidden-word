@@ -1,6 +1,6 @@
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
-const {initializeApp} = require('firebase-admin/app');
+const {cert, initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {randomUUID, randomBytes, createHash, timingSafeEqual} = require('node:crypto');
@@ -8,7 +8,22 @@ const {teams, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, clos
 const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
 
-initializeApp();
+const credentialJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+if (credentialJson) {
+  let account;
+  try {
+    account = JSON.parse(credentialJson);
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must be valid JSON.');
+  }
+  const projectId = process.env.GOOGLE_CLOUD_PROJECT;
+  if (!projectId || account?.project_id !== projectId) {
+    throw new Error('The service account must belong to GOOGLE_CLOUD_PROJECT.');
+  }
+  initializeApp({projectId, credential: cert(account)});
+} else {
+  initializeApp();
+}
 const db = getFirestore();
 const local = process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-matsci';
 const options = {region: 'asia-northeast3', memory: '1GiB', timeoutSeconds: 120, maxInstances: 4, concurrency: 12};

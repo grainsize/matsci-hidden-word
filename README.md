@@ -77,3 +77,15 @@ Firebase Authentication과 Firestore는 Spark 프로젝트에 그대로 유지�
 4. HTTPS 프록시 또는 호스팅으로 학생 브라우저에서 접근 가능한 API 주소를 마련하고, GitHub Actions 저장소 변수 `VITE_GAME_COMMAND_URL`에 `https://<서버 주소>/command`를 넣어 Pages를 빌드합니다. 자가 운영 시 HTTPS 주소를 제공하는 서비스의 정책과 비용을 확인하세요.
 
 이 방식에서도 학생 명단 확인, 인증 토큰 검사, 조별 권한, 점수 판정, 임베딩 모델은 기존 코드가 처리합니다. Firestore Spark 사용량 한도가 적용됩니다.
+
+#### Docker 호스트에 배포
+
+루트의 `Dockerfile`은 게임 API와 고정 버전 임베딩 모델을 포함합니다. Docker를 지원하는 호스트에 이 저장소를 배포하고 포트 `7860`을 사용합니다. 공개 HTTPS 주소의 `/healthz`에서 프로세스 상태를 확인할 수 있습니다.
+
+Hugging Face Spaces를 사용하는 경우 Docker SDK와 CPU Basic을 선택합니다. Space 저장소의 README YAML 헤더에 `sdk: docker`와 `app_port: 7860`을 설정합니다. 서버는 아래 호스트 설정을 사용합니다.
+
+- 변수 `GOOGLE_CLOUD_PROJECT`는 `scikey-words`입니다.
+- 변수 `GAME_ORIGIN`은 `https://grainsize.github.io`입니다.
+- 호스트가 Google ADC를 지원하지 않으면, 해당 프로젝트에서 Firestore 쓰기 권한을 부여한 전용 서비스 계정의 JSON을 **호스트의 비밀 설정** `FIREBASE_SERVICE_ACCOUNT_JSON`에 저장합니다. 이 값은 GitHub 워크플로, 저장소, 브라우저에 넣지 않습니다.
+
+무료 호스트는 유휴 상태에서 정지할 수 있습니다. 수업 전에 호스트를 깨우고 테스트 세션에서 학생 입장과 단어 유사도 응답을 확인합니다.

@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!functions/
+!functions/package.json
+!functions/package-lock.json
+!functions/*.cjs
+functions/*.test.cjs
+!functions/vocabulary.txt
+!scripts/
+!scripts/fetch-model.sh
