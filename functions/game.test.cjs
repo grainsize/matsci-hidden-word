@@ -95,6 +95,26 @@ test('grain refinement is related to strength, especially yield strength', async
   assert.equal(await score('결정립미세화', 'Grain refinement'), 100);
 });
 
+test('a measured quantity is close to its registered base concept', async () => {
+  const score = (a, b, db = null) => similarity(db, concept(a, seed), concept(b, seed));
+  for (const [base, quantity] of [
+    ['가공경화', '가공경화율'],
+    ['Work hardening', '가공 경화율'],
+    ['가공경화', '가공경화지수'],
+    ['소성변형', '소성변형률'],
+    ['확산', '확산계수']
+  ]) {
+    assert.equal(await score(base, quantity), 90);
+    assert.equal(await score(quantity, base), 90);
+  }
+  const cachedScore = {collection: () => ({
+    doc: path => ({path, get: async () => ({data: () => ({score: 31})})})
+  })};
+  assert.equal(await score('가공경화', '가공', cachedScore), 31);
+  assert.equal(await score('피로', '피로시험', cachedScore), 58);
+  assert.equal(await score('가공경화', '변형경화'), 100);
+});
+
 test('all 120 answers have domain context and require evidence for an 85% hint', () => {
   const pool = seed.filter(word => word.eligible);
   assert.equal(pool.length, 120);

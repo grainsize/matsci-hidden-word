@@ -69,10 +69,17 @@ async function cached(ref, produce, field) {
   return pending.get(key);
 }
 
+function measuresConcept(base, term) {
+  if (!term.surface) return false;
+  return base.labels?.some(label => /^[가-힣]{2,}$/u.test(label) &&
+    term.surface.startsWith(label) && /^(?:율|률|속도|계수|지수)$/u.test(term.surface.slice(label.length)));
+}
+
 async function similarity(db, a, b) {
   if (a.key === b.key) return 100;
   const reviewed = reviewedScores.get([a.key, b.key].sort().join(':'));
   if (reviewed !== undefined) return reviewed;
+  if (measuresConcept(a, b) || measuresConcept(b, a)) return 90;
   const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
   const modelScore = await cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {
     const vectors = await Promise.all([a, b].map((term, i) =>

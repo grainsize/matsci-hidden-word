@@ -77,6 +77,7 @@ function concept(value, words) {
   return word
     ? {
       key: word.id,
+      surface: normalize(word.ko),
       text: [word.ko, word.en, word.definition, ...word.related].filter(Boolean).join('. '),
       labels: labels(word).map(normalize),
       related: word.related.map(normalize),
@@ -84,6 +85,7 @@ function concept(value, words) {
     }
     : {
       key: `free:${free}`,
+      surface: key,
       text: supplement ? `${supplement.name}. ${supplement.definition}` : free
     };
 }
