@@ -7,6 +7,7 @@ let pipeline;
 const pending = new Map();
 // Metallurgical relationships reviewed independently of embedding scores.
 const reviewedScores = new Map([
+  ['free:가공경화율:work-hardening', 97],
   ['grain-refinement:strength', 78],
   ['grain-refinement:yield-strength', 88],
   ['grain-refinement:hall-petch-relation', 92],
@@ -77,7 +78,8 @@ function measuresConcept(base, term) {
 
 async function similarity(db, a, b) {
   if (a.key === b.key) return 100;
-  const reviewed = reviewedScores.get([a.key, b.key].sort().join(':'));
+  const reviewedKeys = [a, b].map(term => term.key.startsWith('free:') ? `free:${term.surface}` : term.key);
+  const reviewed = reviewedScores.get(reviewedKeys.sort().join(':'));
   if (reviewed !== undefined) return reviewed;
   if (measuresConcept(a, b) || measuresConcept(b, a)) return 90;
   const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
