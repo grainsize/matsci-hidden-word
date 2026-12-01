@@ -195,22 +195,10 @@ function ScoreTutorial() {
   </Panel>
 }
 
-function QuickTraining({studentName, showHeading = true}: {studentName?: string; showHeading?: boolean}) {
-  return <>
-    {showHeading && <div className="entry-hero"><p className="kicker">개인 연습</p><h1>유사도 <span>추리</span></h1>
-      <p>정답을 정하고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>}
-    <Practice key={studentName || "personal"} id="" uid={studentName || "personal"} disabled={false} standalone/>
-    <Dictionary initiallyOpen tutorial/>
-    <ScoreTutorial/>
-    <RulesGuide expanded/>
-  </>
-}
-
-function Practice({id, uid, disabled, mock = false, standalone = false}: {id: string; uid: string; disabled: boolean; mock?: boolean; standalone?: boolean}) {
+function Practice({id, uid, disabled, mock = false}: {id: string; uid: string; disabled: boolean; mock?: boolean}) {
   const historyKey = `matsci-practice:${id}:${uid}:${mock ? "mock" : "free"}`
   const [base, setBase] = useState('')
   const [word, setWord] = useState('')
-  const [signingIn, setSigningIn] = useState(false)
   const [history, setHistory] = useState<(Hint & {base: string})[]>(() => {
     try { return JSON.parse(sessionStorage.getItem(historyKey) || '[]') }
     catch { return [] }
@@ -218,19 +206,7 @@ function Practice({id, uid, disabled, mock = false, standalone = false}: {id: st
   const action = useAction(id)
   async function compare(event: FormEvent) {
     event.preventDefault()
-    if (standalone) {
-      setSigningIn(true)
-      try {
-        await auth.authStateReady()
-        if (!auth.currentUser) await signInAnonymously(auth)
-      } catch (error) {
-        action.setError(optionalMessage(error))
-        return
-      } finally {
-        setSigningIn(false)
-      }
-    }
-    const result = await action.run<{score: number}>(standalone ? 'personalPractice' : 'practice', {base, word})
+    const result = await action.run<{score: number}>('practice', {base, word})
     if (result) {
       const entries = [{base, word, score: result.score}, ...history].slice(0, 300)
       setHistory(entries)
@@ -238,13 +214,13 @@ function Practice({id, uid, disabled, mock = false, standalone = false}: {id: st
       setWord('')
     }
   }
-  return <Panel title={mock ? '나만의 모의 게임' : standalone ? '정답과 비교 단어 입력' : '단어 유사도 실험'} className="training-panel">
+  return <Panel title={mock ? '나만의 모의 게임' : '개인 연습'} className="training-panel">
     <p className="muted">{mock ? '정답 단어를 직접 정하고, 여러 단어를 넣어 어떤 힌트가 가장 가까운지 비교하세요. 기록은 내 화면에만 보이므로 본게임 점수에 반영되지 않습니다.' : '두 단어를 입력하면 본게임과 같은 모델로 유사도를 계산합니다.'}</p>
-    {(mock || standalone) && <div className="row" aria-label="정답 예시">{practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>}
+    <div className="row" aria-label="정답 예시">{practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>
     <form onSubmit={compare} className="formgrid">
-      <label>{mock || standalone ? '내가 정한 정답' : '기준 단어'}<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 단어 입력" required maxLength={80}/></label>
+      <label>내가 정한 정답<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 단어 입력" required maxLength={80}/></label>
       <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="직접 입력" required maxLength={80}/></label>
-      <button className="primary" disabled={disabled || action.pending || signingIn || !base.trim() || !word.trim()}>{action.pending || signingIn ? '유사도 계산 중…' : '유사도 확인'}</button>
+      <button className="primary" disabled={disabled || action.pending || !base.trim() || !word.trim()}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
     </form>
     <Notice message={action.error}/>
     {!!history.length && <><div className="between"><h3>내 비교 기록</h3><button onClick={() => {setHistory([]); sessionStorage.removeItem(historyKey)}}>기록 초기화</button></div>
@@ -336,8 +312,8 @@ function GuessLine({guess}: {guess: Guess}) {
   return <p className="guess-line"><b>{teamLabel(guess.team)}</b> {guess.guess} <span className={guess.correct ? 'online' : 'muted'}>{guess.correct ? '정답' : '오답'} · {guess.points}점</span></p>
 }
 
-function Join({id, demo, studentName}: {id: string; demo: boolean; studentName?: string}) {
-  const [name, setName] = useState(studentName || (demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : ''))
+function Join({id, demo}: {id: string; demo: boolean}) {
+  const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
   const [code, setCode] = useState('')
   const action = useAction(id)
   async function join(e: FormEvent) {
@@ -348,16 +324,16 @@ function Join({id, demo, studentName}: {id: string; demo: boolean; studentName?:
     }
     await action.run('join', {name, code})
   }
-  return <Panel title="게임 참가"><form className="formgrid" onSubmit={join}>
+  return <Panel title="학생 로그인"><form className="formgrid" onSubmit={join}>
     <label>이름<input autoComplete="off" placeholder={demo ? '등록한 연습 이름 또는 테스트 이름' : '등록된 이름'} required maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
     {!demo && <label>개인 코드<input autoComplete="off" placeholder="교수자가 제공한 코드" maxLength={64} value={code} onChange={e => setCode(e.target.value)}/></label>}
-    <button className="primary" disabled={action.pending}>게임 참가</button>
+    <button className="primary" disabled={action.pending || !name.trim()}>로그인</button>
   </form><Notice message={action.error}/>
   {demo && <p className="muted">교수자가 등록한 연습 이름으로 입장할 수 있습니다. 기본 테스트 이름은 ‘테스트 3-1’처럼 조 번호와 조원 번호를 붙여 입력합니다.</p>}
   </Panel>
 }
 
-function Student({id, user, state, now, studentName}: {id: string; user: User | null; state: State; now: number; studentName?: string}) {
+function Student({id, user, state, now}: {id: string; user: User | null; state: State; now: number}) {
   const membership = useDoc<Member>(user ? `sessions/${id}/members/${user.uid}` : '')
   const member = membership?.value
   const room = useDoc<Room>(member ? `sessions/${id}/teams/${member.team}` : '')?.value
@@ -370,16 +346,18 @@ function Student({id, user, state, now, studentName}: {id: string; user: User | 
     const timer = setInterval(ping, 35000 + Math.random()*12000)
     return () => clearInterval(timer)
   }, [id, member?.id])
-  if (!member || !user) return <><Join id={id} demo={state.demo} studentName={studentName}/><RulesGuide/><a className="button" href={href("practice", "")}>입장 전에 연습하기</a></>
+  if (!member || !user) return <><Join id={id} demo={state.demo}/><RulesGuide/></>
   if (!room) return <p role="status">조 정보를 불러오는 중입니다.</p>
   const disabled = state.paused || state.stage !== 0 && now >= state.deadline
   if (state.stage === 5) return <Result id={id} state={state} display={false}/>
   return <div className="columns">
     <div className="stack">
+      <Panel title={`${member.name}님 · ${teamLabel(member.team)}`}>
+        {state.stage <= 2 && <p>개인 연습을 하면서 실전을 기다리세요. 첫 출제 조의 힌트가 공개되고 추리 시간이 열리면 정답을 제출할 수 있습니다.</p>}
+      </Panel>
       {state.stage === 2 ? <div className="arena-title"><h1>모의 게임</h1><Timer state={{...state, round: null}} now={now}/></div>
         : <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>}
       <RulesGuide expanded={state.stage === 0}/>
-      {state.stage === 0 && <Panel title="입장 완료"><p>지금 개인 연습을 시작할 수 있습니다. 교수자가 수업을 진행하면 같은 화면이 자동으로 바뀝니다.</p></Panel>}
       {state.stage <= 2 && <Practice key={state.stage === 2 ? 2 : 1} id={id} uid={user.uid} disabled={disabled} mock={state.stage === 2}/>}
       {state.stage === 2 && <ScoreTutorial/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
@@ -618,8 +596,8 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       <Notice message={action.error}/>
       {state.stage === 3 && <div className="row"><p>{Object.keys(control.selected).length} / 10조 확정</p><button disabled={action.pending || state.paused} onClick={()=>action.run('extendSelection')}>선택 시간 1분 연장</button></div>}
       {state.stage === 3 && <div className="host-picks">{hostTeams.map((team,index)=>
-        <label key={index}>라운드 {index+1} 출제 조<select value={team} onChange={event=>setHostTeams(previous=>previous.map((value,i)=>i===index?event.target.value:value))}>
-          {teams.map(option=><option key={option} value={option}>{teamLabel(option)}</option>)}</select></label>
+        <label key={index}>라운드 {index+1} 출제 조<select value={team} disabled={index === 0} onChange={event=>setHostTeams(previous=>previous.map((value,i)=>i===index?event.target.value:value))}>
+          {teams.filter(option => index === 0 || option !== teams[0]).map(option=><option key={option} value={option}>{teamLabel(option)}</option>)}</select></label>
       )}</div>}
       {state.stage === 3 && new Set(hostTeams).size !== mainRoundCount && <Notice message="출제 조를 서로 다르게 선택하세요."/>}
       {state.stage >= 3 && <details><summary>조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
@@ -664,31 +642,11 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   </aside></div>
 }
 
-function StudentLobby({studentName, onEnter}: {studentName: string; onEnter: (name: string) => void}) {
-  const [name, setName] = useState(studentName)
-  return <>
-    <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
-    <Panel title="학생 입장" className="entry-panel">
-      {studentName ? <>
-        <p><strong>{studentName}</strong>님, 개인 연습을 시작하세요. 수업이 열리면 이 화면에서 실전 입장으로 안내합니다.</p>
-        <button type="button" onClick={() => onEnter('')}>이름 바꾸기</button>
-      </> : <form className="formgrid" onSubmit={event => {event.preventDefault(); onEnter(name.normalize('NFKC').trim())}}>
-        <label>이름<input autoComplete="off" required maxLength={40} value={name} onChange={event => setName(event.target.value)} placeholder="본명 입력"/></label>
-        <button className="primary" disabled={!name.trim()}>개인 연습 시작</button>
-      </form>}
-    </Panel>
-    {studentName ? <QuickTraining studentName={studentName} showHeading={false}/> : <RulesGuide/>}
-  </>
-}
-
 function App() {
-  const {mode,id: explicitId} = useRoute()
+  const {mode: routeMode,id: explicitId} = useRoute()
+  const mode = routeMode === 'practice' ? '' : routeMode
   const [entryId, setEntryId] = useState('')
-  const [studentName, setStudentName] = useState(() => sessionStorage.getItem('matsci-student-name') || '')
-  function enterLobby(name: string) {
-    setStudentName(name)
-    sessionStorage.setItem('matsci-student-name', name)
-  }
+  const [entryStatus, setEntryStatus] = useState<'loading' | 'waiting' | 'error'>('loading')
   const needsEntry = !mode && !explicitId
   const id = explicitId || (needsEntry ? entryId : '')
   useEffect(() => {
@@ -696,8 +654,10 @@ function App() {
     let cancelled = false
     const update = () => {
       void invoke<{id: string | null}>('studentEntry').then(result => {
-        if (!cancelled && result.id) setEntryId(result.id)
-      }).catch(() => undefined)
+        if (cancelled) return
+        if (result.id) setEntryId(result.id)
+        setEntryStatus('waiting')
+      }).catch(() => { if (!cancelled) setEntryStatus('error') })
     }
     update()
     const timer = setInterval(update, 20000)
@@ -732,31 +692,37 @@ function App() {
     void invoke('tick',{id}).catch(()=>undefined)
   }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
   let content
-  if (mode === 'practice') content = <QuickTraining/>
-  else if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
+  if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
   else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
   else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'admin') content = <AdminHome id={id}/>
-  else if (needsEntry && (!id || snapshot && !state)) content = <StudentLobby studentName={studentName} onEnter={enterLobby}/>
+  else if (needsEntry && (!id || snapshot && !state)) content = <>
+    <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
+    <Panel title="학생 로그인" className="entry-panel">
+      <p role="status">{entryStatus === 'loading' ? '수업에 연결하는 중입니다.'
+        : entryStatus === 'error' ? '수업 서버에 다시 연결하는 중입니다.'
+        : '교수자가 수업 대기실을 연결하면 학생 로그인 화면이 자동으로 열립니다.'}</p>
+    </Panel>
+    <RulesGuide/>
+  </>
   else if (!id) content = <><div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
     <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'} className="entry-panel">
       <form className="formgrid" onSubmit={e=>{e.preventDefault();location.hash=href(mode,session.trim())}}>
         <label>세션 코드<input required pattern="[a-zA-Z0-9_\-]{1,64}" value={session} onChange={e=>setSession(e.target.value)} placeholder="교수자가 제공한 코드"/></label>
         <button className="primary">세션 열기</button>
       </form><p className="muted">교수자가 제공한 QR 코드로 바로 접속할 수 있습니다.</p>
-      {mode !== 'display' && <a className="button" href={href('practice', '')}>개인 연습 시작</a>}
     </Panel>{mode !== 'display' && <RulesGuide expanded/>}</>
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
   else if (mode === 'display') content = state.stage === 5 ? <Result state={state} id={id} display/> : <Arena state={state} now={now} display/>
   else if (mode === 'admin') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
-  else content = <Student id={id} state={state} user={identity.user} now={now} studentName={studentName} key={id}/>
+  else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
   return <div className={mode === 'display' ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
         {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('','')}>학생 입장</a><a href={href('practice','')}>개인 연습</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
+          : <><a href={href('','')}>학생 입장</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
       </nav></header>
     <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
