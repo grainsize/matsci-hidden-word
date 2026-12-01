@@ -2,7 +2,13 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-for command in node npm gcloud cloudflared caffeinate; do
+case "${1:-cloudflare}" in
+  cloudflare) tunnel=(cloudflared tunnel --url http://127.0.0.1:8787) ;;
+  ngrok) tunnel=(ngrok http http://127.0.0.1:8787) ;;
+  *) printf '사용법: bash scripts/start-mac-class.sh [cloudflare|ngrok]\n' >&2; exit 2 ;;
+esac
+
+for command in node npm gcloud "${tunnel[0]}" caffeinate; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf '필요한 프로그램을 찾을 수 없습니다: %s\n' "$command" >&2
     exit 1
@@ -43,7 +49,11 @@ trap 'exit 143' TERM
 
 curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 \
   "http://$GAME_BIND_HOST:$PORT/healthz" >/dev/null
-printf '\n아래 로그에서 https://…trycloudflare.com 주소를 확인해 주세요. 이 창은 수업 중 닫지 마세요.\n\n'
-cloudflared tunnel --url "http://$GAME_BIND_HOST:$PORT" &
+printf '\n아래 화면에서 공개 HTTPS 주소를 확인해 주세요. 이 창은 수업 중 닫지 마세요.\n\n'
+if [ "${1:-cloudflare}" = ngrok ]; then
+  "${tunnel[@]}" --log=stdout &
+else
+  "${tunnel[@]}" &
+fi
 tunnel_pid=$!
 wait "$tunnel_pid"

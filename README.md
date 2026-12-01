@@ -95,3 +95,5 @@ Hugging Face Spaces를 사용하는 경우 Docker SDK와 CPU Basic을 선택합�
 Mac에 Node.js, Google Cloud CLI, cloudflared를 설치하고 `gcloud auth application-default login`으로 `scikey-words`에 권한이 있는 Google 계정을 연결합니다. 저장소를 내려받은 뒤 `bash scripts/start-mac-class.sh`를 실행합니다. 스크립트는 게임 서버, Mac 잠자기 방지 및 HTTPS 터널을 함께 실행합니다. 수업이 끝나면 같은 터미널에서 Ctrl+C로 종료합니다.
 
 임시 Cloudflare 주소는 터널을 새로 켤 때 달라집니다. 수업 전에 출력된 HTTPS 주소 끝에 `/command`를 붙여 GitHub Pages의 게임 서버 설정에 반영하고 배포하세요. 학생에게 공유하는 Pages 주소는 그대로 유지됩니다. Mac의 덮개는 열어 두고 인터넷 연결을 유지하세요.
+
+Cloudflare 임시 주소 발급이 실패하면 ngrok을 설치하고 ngrok 대시보드의 인증 설정을 마친 뒤 `bash scripts/start-mac-class.sh ngrok`으로 시작할 수 있습니다. 출력된 공개 HTTPS 주소를 Pages의 서버 설정에 사용합니다.
