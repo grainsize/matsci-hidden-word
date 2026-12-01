@@ -8,7 +8,9 @@ import type { Control, Guess, Hint, History, Live, Member, Room, Round, Rules, S
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
-const stages = ['대기실', '자유 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
+import practiceExamples from '../functions/practice-examples.json'
+
+const stages = ['대기실', '개인 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
 const mainRoundCount = 3
 const defaultHintThreshold = 70
 const teams = Array.from({length: 10}, (_, i) => String(i + 1))
@@ -161,6 +163,39 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
   </details><SimilarityGuide/></>
 }
 
+function Practice({id, uid, disabled}: {id: string; uid: string; disabled: boolean}) {
+  const historyKey = `matsci-practice:${id}:${uid}:free`
+  const [base, setBase] = useState('')
+  const [word, setWord] = useState('')
+  const [history, setHistory] = useState<(Hint & {base: string})[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem(historyKey) || '[]') }
+    catch { return [] }
+  })
+  const action = useAction(id)
+  async function compare(event: FormEvent) {
+    event.preventDefault()
+    const result = await action.run<{score: number}>('practice', {base, word})
+    if (result) {
+      const entries = [{base, word, score: result.score}, ...history].slice(0, 300)
+      setHistory(entries)
+      sessionStorage.setItem(historyKey, JSON.stringify(entries))
+      setWord('')
+    }
+  }
+  return <Panel title="개인 연습" className="training-panel">
+    <p className="muted">기준 단어와 비교 단어를 입력해 유사도를 확인하세요. 연습 점수는 본게임에 반영되지 않습니다.</p>
+    <div className="row" aria-label="정답 예시">{practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example} onClick={() => setBase(example)}>{example}</button>)}</div>
+    <form onSubmit={compare} className="formgrid">
+      <label>내가 정한 정답<input value={base} onChange={e => setBase(e.target.value)} placeholder="한글 또는 영어 용어" required maxLength={80}/></label>
+      <label>비교 단어<input value={word} onChange={e => setWord(e.target.value)} placeholder="직접 입력" required maxLength={80}/></label>
+      <button className="primary" disabled={disabled || action.pending || !base.trim() || !word.trim()}>{action.pending ? '유사도 계산 중…' : '유사도 확인'}</button>
+    </form>
+    <Notice message={action.error}/>
+    {!!history.length && <><div className="between"><h3>내 비교 기록</h3><button onClick={() => {setHistory([]); sessionStorage.removeItem(historyKey)}}>기록 초기화</button></div>
+      {history.slice().sort((a,b) => b.score-a.score).map((entry,i) => <Meter key={i} word={`${entry.base} / ${entry.word}`} score={entry.score}/>)}</>}
+  </Panel>
+}
+
 function SelectWord({room, uid, action, disabled}: {room: Room; uid: string; action: Action; disabled: boolean}) {
   const leader = room.leader === uid
   return <Panel title="우리 조 출제 단어">
@@ -293,10 +328,11 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
   return <div className="columns">
     <div className="stack">
       <Panel title={`${member.name}님 · ${teamLabel(member.team)}`}>
-        {state.stage <= 2 && <p>출제 단어 선택이 열릴 때까지 기다려 주세요.</p>}
+        {state.stage === 0 && <p>개인 연습이 열릴 때까지 기다려 주세요.</p>}
       </Panel>
       <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>
       <RulesGuide expanded={state.stage === 0}/>
+      {state.stage === 1 && <Practice id={id} uid={user.uid} disabled={disabled}/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
       {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
       {state.stage === 4 && <>
@@ -446,7 +482,7 @@ function Settings({rules, action, legacy}: {rules: Rules; action: Action; legacy
   const visibleControls = legacy ? controls : controls.slice(0, 4)
   return <details><summary>시간 · 배점 · 출제 범위</summary>
     <form className="formgrid" onSubmit={e=>{e.preventDefault(); void action.run('settings',{rules: {...edit,fields: fields.split(',').map(f=>f.trim()).filter(Boolean)}})}}>
-      {stages.map((stage,i)=>i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
+      {stages.map((stage,i)=>i===2 ? null : i===4 ? <p key={stage} className="muted">본게임 합계 · {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       {visibleControls.map(([key,label])=><label key={key}>{label}<input type="number" min="0" required value={edit[key]} onChange={e=>setEdit({...edit,[key]:+e.target.value})}/></label>)}
       {legacy && edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       <label className="wide">포함할 분야, 쉼표로 구분<input placeholder="비워두면 전체 분야" value={fields} onChange={e=>setFields(e.target.value)}/></label>
@@ -561,14 +597,20 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   }
   if (!control || !roster) return <p role="status">관리 정보를 불러오는 중입니다.</p>
   const round = state.round
-  const nextStage = state.stage < 3 ? 3 : state.stage + 1
+  const nextStage = state.stage === 1 || state.stage === 2 ? 3 : state.stage + 1
   const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === (state.totalRounds ?? 10))
     && (state.stage !== 3 || Object.keys(control.selected).length === 10)
   return <div className="columns"><div className="stack">
     <Panel title="게임 진행">
-      <ol className="stage-strip" aria-label="진행 단계">{[0,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 0 && state.stage < 3 ? 'step' : undefined}>{stages[index]}</li>)}</ol>
+      <ol className="stage-strip" aria-label="진행 단계">{[0,1,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 1 && state.stage === 2 ? 'step' : undefined}>{stages[index]}</li>)}</ol>
       <div className="row">
         {canAdvance && <button className="primary" disabled={action.pending || state.stage === 3 && new Set(hostTeams).size !== mainRoundCount} onClick={()=>action.run('stage',{stage:nextStage,...(state.stage === 3 ? {hostTeams} : {})})}>{stages[nextStage]} 시작</button>}
+        {(state.stage === 3 || state.stage === 4) && <button type="button" disabled={action.pending} onClick={() => {
+          const message = state.stage === 3
+            ? '후보와 투표를 초기화하고 개인 연습으로 돌아갈까요?'
+            : '본게임의 힌트, 제출 기록, 점수를 초기화하고 출제 단어를 다시 선택할까요?'
+          if (confirm(message)) void action.run('backStage', {stage: state.stage})
+        }}>{state.stage === 3 ? '출제 선택 취소 · 개인 연습으로' : '본게임 취소 · 출제 단어 선택으로'}</button>}
         {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {round?.phase === 'hint' && !round.closed && <button disabled={action.pending || state.paused} onClick={()=>action.run('startGuessing')}>힌트 종료 · 추리 시작</button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}

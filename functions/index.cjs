@@ -351,7 +351,7 @@ async function command(req) {
     computed = {key: round.key, attempt: round.attempt, identity: hint.key, score: await similarity(db, answer, hint)};
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','ping','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -428,16 +428,22 @@ async function command(req) {
       tx.set(r.control, config);
       return {ok: true};
     }
-    if (action === 'reset') {
+    if (action === 'reset' || action === 'backStage') {
+      if (action === 'backStage' && (p.stage !== state.stage || ![3, 4].includes(state.stage)))
+        reject('출제 단어 선택 또는 본게임에서만 이전 단계로 돌아갈 수 있습니다.');
+      const target = action === 'reset' ? 0 : state.stage === 4 ? 3 : 1;
       const rooms = (await tx.getAll(...teams.map(r.team))).map(data);
       const oldArchive = config.archive;
       config.selected = {};
       config.archive = [];
-      tx.set(r.session, fresh(time + config.rules.stageSeconds[0] * 1000, state.demo));
+      tx.set(r.session, {...fresh(time + config.rules.stageSeconds[target] * 1000, state.demo), stage: target});
       tx.set(r.control, config);
       tx.delete(r.live);
       oldArchive.forEach(key => {tx.delete(r.archive(key));tx.delete(r.reveal(key));});
-      rooms.forEach(room => tx.set(r.team(room.team), {team: room.team, roster: room.roster, leader: room.leader}));
+      rooms.forEach(room => tx.set(r.team(room.team), {
+        team: room.team, roster: room.roster, leader: room.leader,
+        ...(target === 3 ? {candidates: room.candidates, votes: {}} : {})
+      }));
       return {ok: true};
     }
     if (action === 'extendSelection') {
