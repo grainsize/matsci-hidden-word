@@ -452,11 +452,12 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
   </div>
 }
 
-const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === 'http://127.0.0.1:8788'
+const macAdminOrigin = 'http://127.0.0.1:8788'
+const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === macAdminOrigin
+const adminHref = (id: string) => macAdmin || emulated ? href('admin', id) : macAdminOrigin + '/' + href('admin', '')
 const publicGameUrl = 'https://grainsize.github.io/matsci-hidden-word/'
 
 function AdminAuth({user}: {user: User | null}) {
-  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -469,16 +470,12 @@ function AdminAuth({user}: {user: User | null}) {
         await invoke('demoAdmin')
         await auth.currentUser?.getIdToken(true)
       } else {
-        let credentials = {email, password}
-        if (macAdmin) {
-          const response = await fetch('/mac-admin-login', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({code: password})
-          })
-          const result = await response.json()
-          if (!response.ok) throw Error(result.error || '교수자 로그인에 실패했습니다.')
-          credentials = result
-        }
+        const response = await fetch('/mac-admin-login', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({code: password})
+        })
+        const credentials = await response.json()
+        if (!response.ok) throw Error(credentials.error || '교수자 로그인에 실패했습니다.')
         const result = await signInWithEmailAndPassword(auth, credentials.email, credentials.password)
         const claims = (await result.user.getIdTokenResult()).claims
         if (claims.admin !== true) setError('이 계정에 교수자 권한이 없습니다.')
@@ -487,11 +484,10 @@ function AdminAuth({user}: {user: User | null}) {
     finally { setBusy(false) }
   }
   return <Panel title="교수자 로그인">
-    <form className="formgrid" onSubmit={e => { e.preventDefault(); void login(false) }}>
-      {!macAdmin && <label>이메일<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} /></label>}
-      <label>{macAdmin ? '교수자 코드' : '비밀번호'}<input type="password" required inputMode={macAdmin ? 'numeric' : undefined} maxLength={macAdmin ? 5 : undefined} autoComplete={macAdmin ? 'off' : 'current-password'} value={password} onChange={e=>setPassword(e.target.value)} /></label>
+    {macAdmin && <form className="formgrid" onSubmit={e => { e.preventDefault(); void login(false) }}>
+      <label>교수자 비밀번호<input type="password" required inputMode="numeric" pattern="[0-9]{5}" maxLength={5} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
       <button className="primary" disabled={busy}>로그인</button>
-    </form>
+    </form>}
     {emulated && <button onClick={() => login(true)} disabled={busy}>로컬 테스트 교수자로 접속</button>}
     <Notice message={error}/>
   </Panel>
@@ -740,7 +736,7 @@ function App() {
   const mode = routeMode === 'practice' ? '' : routeMode
   const [entryId, setEntryId] = useState('')
   const [entryStatus, setEntryStatus] = useState<'loading' | 'waiting' | 'error'>('loading')
-  const needsEntry = !mode && !explicitId
+  const needsEntry = (!mode || mode === 'display') && !explicitId
   const id = explicitId || (needsEntry ? entryId : '')
   useEffect(() => {
     if (!configured || !needsEntry) return
@@ -757,7 +753,6 @@ function App() {
     return () => {cancelled = true; clearInterval(timer)}
   }, [needsEntry])
   const [identity, setIdentity] = useState<{user: User | null; admin: boolean}>()
-  const [session, setSession] = useState('')
   const [clockOffset, setClockOffset] = useState(0)
   const realNow = useNow()
   const now = realNow + clockOffset
@@ -786,9 +781,16 @@ function App() {
   }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
   let content
   if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
+  else if (mode === 'admin' && !macAdmin && !emulated) content = <Panel title="교수자 로그인">
+    <p>수업용 맥에서 교수자 화면을 열고 비밀번호 5자리를 입력하세요.</p>
+    <a className="button primary" href={adminHref('')}>맥에서 교수자 화면 열기</a>
+  </Panel>
   else if (mode === 'admin' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
   else if (mode === 'admin' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'admin') content = <AdminHome id={id}/>
+  else if (mode === 'display' && needsEntry && (!id || snapshot && !state)) content = <Panel title="프로젝터">
+    <p role="status">{entryStatus === 'waiting' ? '연결된 수업이 열리면 자동으로 표시합니다.' : '수업 서버에 연결하는 중입니다.'}</p>
+  </Panel>
   else if (needsEntry && (!id || snapshot && !state)) content = <>
     <div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
     <Panel title="학생 로그인" className="entry-panel">
@@ -798,13 +800,7 @@ function App() {
     </Panel>
     <RulesGuide/>
   </>
-  else if (!id) content = <><div className="entry-hero"><p className="kicker">재료과학 단어 유사도 게임</p><h1>MATSCI<br/><span>HIDDEN WORD</span></h1></div>
-    <Panel title={mode === 'display' ? '프로젝터 연결' : '수업 세션 입장'} className="entry-panel">
-      <form className="formgrid" onSubmit={e=>{e.preventDefault();location.hash=href(mode,session.trim())}}>
-        <label>세션 코드<input required pattern="[a-zA-Z0-9_\-]{1,64}" value={session} onChange={e=>setSession(e.target.value)} placeholder="교수자가 제공한 코드"/></label>
-        <button className="primary">세션 열기</button>
-      </form><p className="muted">교수자가 제공한 QR 코드로 바로 접속할 수 있습니다.</p>
-    </Panel>{mode !== 'display' && <RulesGuide expanded/>}</>
+  else if (!id) content = <Notice message="학생 입장 또는 프로젝터 메뉴를 선택하세요."/>
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
   else if (mode === 'display' && state.stage === 0 && identity?.admin) content = <ProjectedRoster id={id} key={id}/>
@@ -816,7 +812,7 @@ function App() {
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
         {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('','')}>학생 입장</a><a href={href('display',id)}>프로젝터</a><a href={href('admin',id)}>교수자</a></>}
+          : <><a href={href('','')}>학생 입장</a><a href={href('display','')}>프로젝터</a><a href={adminHref(id)}>교수자</a></>}
       </nav></header>
     <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
