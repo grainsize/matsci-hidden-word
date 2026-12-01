@@ -73,7 +73,7 @@ pids+=("$tunnel_pid")
 
 printf '\n교수자 화면 %s#/admin\n학생 주소 https://grainsize.github.io/matsci-hidden-word/\n수업이 끝나면 이 터미널에서 Ctrl+C를 누르세요.\n' "$admin_url"
 open "${admin_url}#/admin" || true
-while kill -0 "$game_pid" "$admin_pid" "$tunnel_pid" 2>/dev/null; do
+while kill -0 "$game_pid" 2>/dev/null && kill -0 "$admin_pid" 2>/dev/null && kill -0 "$tunnel_pid" 2>/dev/null; do
   sleep 1
 done
 printf '수업 서비스가 종료됐습니다. 위 로그를 확인해 주세요.\n' >&2
