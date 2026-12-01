@@ -328,12 +328,20 @@ function Student({id, user, state, now, defaultEntry}: {id: string; user: User |
     try { await signOut(auth) }
     catch (error) { action.setError(optionalMessage(error)) }
   }
+  const teamReady = state.readyTeams?.includes(member.team) ?? false
   const logoutButton = <button type="button" disabled={action.pending} onClick={() => void logout()}>학생 로그아웃</button>
   if (state.stage === 5) return <>{logoutButton}<Notice message={action.error}/><Result state={state}/><PublishedAnswers id={id} state={state} team={member.team}/></>
   return <div className="columns">
     <div className="stack">
       <Panel title={`${member.name}님 · ${teamLabel(member.team)}`}>
         <div className="row">{logoutButton}</div>
+        {state.stage <= 1 && <div className="row">
+          <p role="status" className={teamReady ? 'online' : 'muted'}>우리 조 {teamReady ? '준비 완료' : '준비 중'}</p>
+          {room.leader === user.uid && <button type="button" className={teamReady ? undefined : 'primary'}
+            disabled={action.pending} onClick={() => void action.run('ready', {ready: !teamReady})}>
+            {teamReady ? '준비 취소' : '준비 완료'}
+          </button>}
+        </div>}
         {state.stage === 0 && <p>개인 연습이 열릴 때까지 기다려 주세요.</p>}
       </Panel>
       <Arena state={state} now={now} answer={reveal?.answer} showRanking={false}/>
@@ -577,10 +585,12 @@ function useTeamRoster(id: string) {
   return roster
 }
 
-function ProjectedRoster({roster}: {roster: Member[]}) {
+function ProjectedRoster({roster, readyTeams}: {roster: Member[]; readyTeams: string[]}) {
   return <section className="stack" aria-label="학생 조편성">
     <h1>조편성 결과</h1>
+    <p role="status">준비 완료 {readyTeams.length} / {teams.length}조</p>
     <div className="projected-roster">{teams.map(team => <Panel key={team} title={teamLabel(team)}>
+      <p className={readyTeams.includes(team) ? 'online' : 'muted'}>{readyTeams.includes(team) ? '준비 완료' : '준비 중'}</p>
       <ul>{roster.filter(member => member.team === team).map(member => <li key={member.id}>{member.name}</li>)}</ul>
     </Panel>)}</div>
   </section>
@@ -671,7 +681,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
       </div>
       {reloginMessage && <p role="status">{reloginMessage}</p>}
     </Panel>}
-    {state.stage < 3 && <ProjectedRoster roster={roster}/>}
+    {state.stage < 3 && <ProjectedRoster roster={roster} readyTeams={state.readyTeams ?? []}/>}
     <SimilarityGuide/>
     {state.stage === 5 ? <Result state={state}/> : <Arena state={state} now={now} answer={live?.answer}/>}
     {state.pairedRehearsal && round?.phase === 'hint' && !round.closed &&

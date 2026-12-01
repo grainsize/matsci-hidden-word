@@ -318,6 +318,7 @@ async function command(req) {
         if (state?.stage !== 0) reject('대기실에서만 명단을 변경할 수 있습니다.');
         rooms.flatMap(room => room.roster).filter(member => member.uid).forEach(member => tx.delete(r.member(member.uid)));
         settings.leaders = {};
+        tx.update(r.session, {readyTeams: []});
         tx.set(r.control, settings);
         tx.set(r.roster, {members: roster});
         teams.forEach(team => tx.set(r.team(team), teamView(settings, roster, team)));
@@ -402,7 +403,7 @@ async function command(req) {
 
   const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage','restartRehearsal']);
   if (controls.has(action)) adminOnly(req);
-  if (!controls.has(action) && !['join','leave','ping','vote','choose','suggest','guess','hint'].includes(action))
+  if (!controls.has(action) && !['join','leave','ping','ready','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
   return db.runTransaction(async tx => {
     const [state, config, roster, live, member, dict] = (await tx.getAll(
@@ -453,6 +454,16 @@ async function command(req) {
       tx.set(r.team(student.team), room);
       return {ok: true, ...(rehearsalShortcut ? {sessionId: id} : {})};
     }
+    if (action === 'ready') {
+      if (!isLeader) reject('조장만 준비 상태를 변경할 수 있습니다.', 'permission-denied');
+      if (state.stage > 1) reject('대기실과 개인 연습에서 준비 상태를 변경할 수 있습니다.');
+      if (typeof p.ready !== 'boolean') reject('준비 상태를 지정하세요.', 'invalid-argument');
+      const readyTeams = new Set(state.readyTeams);
+      if (p.ready) readyTeams.add(team);
+      else readyTeams.delete(team);
+      tx.update(r.session, {readyTeams: [...readyTeams]});
+      return {ok: true};
+    }
     if (action === 'leader' || action === 'resetMember' || action === 'leave') {
       if (action === 'leave' && !member) return {ok: true};
       const student = roster.members.find(entry => entry.id === (action === 'leave' ? member.id : p.student));
@@ -476,6 +487,8 @@ async function command(req) {
         profile.uid = null;
         profile.seen = 0;
       }
+      if (config.leaders[student.team] !== room.leader && state.readyTeams?.includes(student.team))
+        tx.update(r.session, {readyTeams: state.readyTeams.filter(group => group !== student.team)});
       config.leaders[student.team] = room.leader;
       tx.set(r.control, config);
       tx.set(r.team(student.team), room);

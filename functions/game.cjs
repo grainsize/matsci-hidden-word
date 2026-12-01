@@ -22,7 +22,7 @@ const blankScore = () => ({points: 0, correct: 0, wrong: 0});
 const scoreboard = () => Object.fromEntries(teams.map(team => [team, blankScore()]));
 const fresh = (deadline, demo) => ({
   stage: 0, deadline, paused: false, remaining: 0, round: null,
-  scores: scoreboard(), completed: [], totalRounds: roundCount, demo
+  scores: scoreboard(), readyTeams: [], completed: [], totalRounds: roundCount, demo
 });
 
 function startRound(number, key, rules, now, host = String(number), timedAttempts = false) {
