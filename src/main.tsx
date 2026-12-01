@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
 import type { Code, Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
 import practiceExamples from '../functions/practice-examples.json'
+import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
 const stages = ['대기실', '자유 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
@@ -141,7 +142,7 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
       <li><strong>출제하기</strong><span>실전은 3라운드입니다. 각 조에 주어진 후보 6개 중 하나에 투표하고 조장이 정답을 확정합니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 85% 이상에 도달하면 추가 힌트 제출이 종료됩니다.</span></li>
-      <li><strong>조장 기기 한 대로 추리하기</strong><span>힌트가 끝나면 조원과 말로 상의하고 조장이 차수마다 답을 한 번 제출합니다. 다른 기기나 외부 유사도 도구는 추리 중에 사용하지 않습니다.</span></li>
+      <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
       <li><strong>배점 확인하기</strong><span>맞힌 조마다 1점, 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 라운드가 끝납니다. 2라운드에서는 모든 승점이 두 배입니다.</span></li>
     </ol>
   </details>
@@ -199,6 +200,7 @@ function QuickTraining() {
     <div className="entry-hero"><p className="kicker">개인 연습</p><h1>유사도 <span>추리</span></h1>
       <p>정답을 정하고, 어떤 단어가 가장 가까운지 직접 확인해 보세요.</p></div>
     <Practice id="" uid="personal" disabled={false} standalone/>
+    <Dictionary initiallyOpen tutorial/>
     <ScoreTutorial/>
     <RulesGuide expanded/>
   </>
@@ -272,7 +274,7 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
   const closed = round.closed || !!room && round.solved.includes(room.team) || host && round.hintClosed
   const submitted = !!room && round.submitted?.includes(room.team)
   const waitingForHints = !!round.phase && !host && round.phase === 'hint'
-  const singleDevice = !!round.phase && !host && !leader
+  const singleDevice = !!round.phase && !leader
   const canType = !closed && !submitted && !waitingForHints && !singleDevice
   const proposals = room?.proposals?.round === round.key ? room.proposals.entries : []
   const kind = host ? '힌트' : '정답'
@@ -289,15 +291,15 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
     {feedback && <p className={feedback.correct ? 'online' : 'notice'}>{feedback.correct ? '정답입니다' : '오답입니다'} · {feedback.points > 0 ? '+' : ''}{feedback.points}점</p>}
     {canType && <form onSubmit={e => submit(e, leader ? host ? 'hint' : 'guess' : 'suggest')} className="row">
       <label className="grow">{kind} 단어<input required maxLength={80} value={word} onChange={e => setWord(e.target.value)}/></label>
-      {!admin && (!round.phase || host) && <button type={leader ? 'button' : 'submit'} disabled={disabled || !word.trim() || action.pending}
+      {!admin && !round.phase && <button type={leader ? 'button' : 'submit'} disabled={disabled || !word.trim() || action.pending}
         onClick={leader ? e => submit(e, 'suggest') : undefined}>팀에 제안</button>}
       {leader && <button className="primary" disabled={disabled || !word.trim() || action.pending}>{kind} 제출</button>}
     </form>}
     {waitingForHints && !closed && <p className="muted">힌트가 끝나면 추리가 시작됩니다.</p>}
-    {singleDevice && !waitingForHints && !closed && <p className="status-callout">조원과 상의하고 조장의 기기 한 대로 제출하세요.</p>}
+    {singleDevice && !closed && <p className="status-callout">재료용어사전에서 찾은 단어를 조장에게 말로 제안하세요.</p>}
     {submitted && !closed && leader && <p className="status-callout" role="status">답이 접수됐습니다. 추리 시간이 끝나면 결과가 공개됩니다.</p>}
     {closed && <p className="muted">{room && round.solved.includes(room.team) ? '우리 조가 정답을 맞혔습니다.' : '제출이 끝났습니다.'}</p>}
-    {!!proposals.length && <><h3>우리 조 제안</h3><div className="row">
+    {!round.phase && !!proposals.length && <><h3>우리 조 제안</h3><div className="row">
       {proposals.map((p,i) => <button disabled={!canType} key={i} onClick={() => setWord(p.word)}>{p.word} <small>{p.name}</small></button>)}
     </div></>}
   </Panel>
@@ -382,6 +384,11 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
       {state.stage === 2 && <ScoreTutorial/>}
       {state.stage === 3 && <SelectWord room={room} uid={user.uid} action={action} disabled={disabled}/>}
       {state.stage === 4 && state.round && <WordForm round={state.round} action={action} room={room} uid={user.uid} disabled={disabled} key={`${state.round.key}:${state.round.attempt ?? 0}:${state.round.phase ?? ""}`}/>}
+      {state.stage === 4 && <>
+        <DictionaryRule active={!!state.round && !state.round.closed} leader={room.leader === user.uid}/>
+        <Dictionary key={room.leader === user.uid ? 'leader' : 'member'} initiallyOpen={room.leader !== user.uid}/>
+      </>}
+      {state.stage === 2 && <Dictionary tutorial/>}
       <Notice message={action.error}/>
     </div><aside className="stack"><Lobby member={member} room={room} user={user} now={now}/>
       {state.stage === 4 && <><Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>

@@ -500,7 +500,7 @@ async function command(req) {
       reject('이 조는 제출할 수 없습니다.', 'permission-denied');
     const input = short(p.word);
     if (action === 'suggest') {
-      if (currentRound.phase && currentRound.host !== team) reject('추리 중에는 조장 기기 한 대만 사용하세요.');
+      if (currentRound.phase) reject('찾은 단어는 조장에게 말로 공유하세요.', 'permission-denied');
       const room = (await tx.get(r.team(team))).data();
       if (team === currentRound.host && currentRound.hintClosed) reject('힌트 제출이 끝났습니다.');
       const prior = room.proposals?.round === currentRound.key ? room.proposals.entries : [];
@@ -536,7 +536,7 @@ async function command(req) {
     tx.set(r.session, state);
     if (currentRound.solved.length === (state.stage === 2 ? 10 : 9)) finish();
     return result;
-  });
+  }, {maxAttempts: 8});
 }
 
 exports.command = onCall(options, async req => {

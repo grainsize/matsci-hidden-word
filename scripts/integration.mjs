@@ -141,6 +141,11 @@ for (let number=1;number<=3;number++) {
     assert.equal(round.phase, 'hint')
     if (attempt > 1) await new Promise(resolve=>setTimeout(resolve,2600))
     if (number === 1) {
+      const hostMember = students.find(student => student.team === host)
+      if (hostMember) {
+        await callStudent(hostMember,'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+        await callStudent(hostMember,'suggest',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
+      }
       await callStudent(leaders[others[0]],'hint',{round:round.key,word:'슬립'},'PERMISSION_DENIED')
       await callStudent(leaders[host],'hint',{round:round.key,word:selected[host]},'FAILED_PRECONDITION')
     }
@@ -149,6 +154,11 @@ for (let number=1;number<=3;number++) {
     round = (await publicState()).round
     assert.equal(round.phase,'guess')
     assert(round.hintClosed && !round.closed)
+    if (number === 1) {
+      const guessingMember = students.find(student => student.team === others[0])
+      if (guessingMember)
+        await callStudent(guessingMember,'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'PERMISSION_DENIED')
+    }
     const first = await guess(others[0], number === 3 ? '우산' : selected[host])
     assert.deepEqual(first,{received:true})
     assert.deepEqual((await publicState()).round.solved,[])
