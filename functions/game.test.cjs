@@ -13,6 +13,9 @@ test('registered Korean, English and acronym aliases resolve to one concept', ()
 
 test('candidate allocation gives all teams six unique items at comparable difficulty', () => {
   assert.equal(vocabulary(seed).filter(word => word.eligible).length, 180);
+  const examples = require('../src/training-data.json');
+  const exampleIds = new Set(examples.names.map(name => concept(name, seed).key));
+  assert(!seed.some(word => word.eligible && exampleIds.has(word.id)));
   const output = candidates(seed, [], [1, 2, 3], 'dislocation');
   assert(output.every(team => team.length === 6));
   assert.equal(new Set(output.flat().map(word => word.id)).size, 60);
