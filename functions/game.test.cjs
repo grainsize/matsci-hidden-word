@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {seed, vocabulary, concept, candidates} = require('./vocabulary.cjs');
-const {calculate} = require('./engine.cjs');
+const {calculate, similarity} = require('./engine.cjs');
 
 test('registered Korean, English and acronym aliases resolve to one concept', () => {
   assert.equal(concept('전위', seed).key, concept('  Dislocation ', seed).key);
@@ -62,6 +62,16 @@ test('calibration is symmetric and reserves 100 for equivalent concepts', () => 
   assert.equal(calculate([1,2], [2,4]), 99.9);
   assert.equal(calculate([0,1], [1,0]), 0);
   assert.equal(calculate([0.88,0.47], [1,0]), calculate([1,0], [0.88,0.47]));
+});
+
+test('precipitation and its products score highly without becoming equivalent', async () => {
+  const score = (a, b) => similarity(null, concept(a, seed), concept(b, seed));
+  assert.equal(await score('석출상', '석출'), 90);
+  assert.equal(await score('Precipitation', '석출상'), 90);
+  assert.equal(await score('석출', '석출물'), 90);
+  assert.equal(await score('석출상', '석출물'), 94);
+  assert.equal(await score('석출상', 'Precipitated phase'), 100);
+  assert.notEqual(concept('석출', seed).key, concept('석출상', seed).key);
 });
 
 test('85% and the tenth hint close hints while leaving guesses open', () => {

@@ -5,6 +5,12 @@ const version = 'e5-small-q8-v2';
 const hash = input => createHash('sha256').update(input).digest('hex');
 let pipeline;
 const pending = new Map();
+// Metallurgical relationships reviewed independently of embedding scores.
+const reviewedScores = new Map([
+  ['precipitated-phase:precipitation', 90],
+  ['precipitate:precipitation', 90],
+  ['precipitate:precipitated-phase', 94]
+]);
 
 async function embed(text) {
   if (!pipeline) {
@@ -52,6 +58,8 @@ async function cached(ref, produce, field) {
 
 async function similarity(db, a, b) {
   if (a.key === b.key) return 100;
+  const reviewed = reviewedScores.get([a.key, b.key].sort().join(':'));
+  if (reviewed !== undefined) return reviewed;
   const keys = [a.text, b.text].map(text => hash(`${version}:${text}`));
   return cached(db.collection('similarityCache').doc(keys.slice().sort().join('-')), async () => {
     const vectors = await Promise.all([a, b].map((term, i) =>
