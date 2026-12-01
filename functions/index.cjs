@@ -165,8 +165,7 @@ function readLocalRoster() {
   return null;
 }
 
-const rehearsalLeaders = {'1': '성효경', '2': '테스트 2-1'};
-const rehearsalPin = '1111';
+const rehearsalLeaders = {'1': {name: '성효경', pin: '1111'}, '2': {name: '최현주', pin: '2222'}};
 const isRehearsalTeam = team => Number(team) > 2;
 const isVirtualHost = (req, state, config) => state.pairedRehearsal && req.auth.token.admin === true &&
   isRehearsalTeam(state.round?.host) && !config.leaders[state.round.host];
@@ -175,10 +174,12 @@ async function create(req) {
   adminOnly(req);
   const pairedRehearsal = req.data.pairedRehearsal === true;
   const demo = pairedRehearsal || req.data.demo === true;
-  const demoName = pairedRehearsal ? rehearsalLeaders['1'] : demo && req.data.demoStudentName ? short(req.data.demoStudentName, 40) : '테스트 1-1';
+  const demoName = pairedRehearsal ? rehearsalLeaders['1'].name : demo && req.data.demoStudentName ? short(req.data.demoStudentName, 40) : '테스트 1-1';
   let groupFile = demo ? {groups: teams.map(team =>
     Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) =>
-      team === '1' && index === 0 ? demoName : `테스트 ${team}-${index + 1}`))} : req.data.roster;
+      index === 0 && team === '1' ? demoName
+        : index === 0 && pairedRehearsal && rehearsalLeaders[team] ? rehearsalLeaders[team].name
+        : `테스트 ${team}-${index + 1}`))} : req.data.roster;
   if (local && !demo) reject('로컬 테스트 환경에서는 가상 학생만 사용할 수 있습니다.');
   const source = !demo && req.data.reuseRoster === true ? await existingClass(req.data.preferred) : null;
   const previous = source ? (await references(source.id).roster.get()).data()?.members : null;
@@ -189,9 +190,11 @@ async function create(req) {
   }
   let roster = reuse ? previous.map(({id, name, key, team, studentNumberHash}) =>
     ({id, name, key, team, studentNumberHash})) : readRoster(groupFile, demo);
-  if (pairedRehearsal) roster = roster.map(student => ({...student,
-    studentNumberHash: digest(`${student.id}:${rehearsalPin}`)
-  }));
+  if (pairedRehearsal) roster = roster.map(student => {
+    const leader = rehearsalLeaders[student.team];
+    const pin = leader?.name === student.name ? leader.pin : '1111';
+    return {...student, studentNumberHash: digest(`${student.id}:${pin}`)};
+  });
   const id = randomBytes(8).toString('hex');
   const r = references(id);
   const settings = {rules: {...defaults}, selected: {}, leaders: {}, archive: [], engine: version};
@@ -406,7 +409,7 @@ async function command(req) {
       }
       profile.uid = uid;
       profile.seen = time;
-      if (!room.leader && (!state.pairedRehearsal || !rehearsalLeaders[student.team] || student.name === rehearsalLeaders[student.team])) {
+      if (!room.leader && (!state.pairedRehearsal || !rehearsalLeaders[student.team] || student.name === rehearsalLeaders[student.team].name)) {
         config.leaders[student.team] = uid;
         room.leader = uid;
         tx.set(r.control, config);

@@ -290,7 +290,9 @@ function EntryHero() {
 function Join({id, demo, pairedRehearsal = false}: {id: string; demo: boolean; pairedRehearsal?: boolean}) {
   const digits = pairedRehearsal ? 4 : 8
   const requiresNumber = !demo || pairedRehearsal
-  const [name, setName] = useState(demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
+  const [name, setName] = useState(pairedRehearsal && testTeam === '1' ? '성효경'
+    : pairedRehearsal && testTeam === '2' ? '최현주'
+    : demo && testTeam && testTeam !== '1' ? `테스트 ${testTeam}-1` : '')
   const [studentNumber, setStudentNumber] = useState('')
   const action = useAction(id)
   async function join(e: FormEvent) {
@@ -449,7 +451,7 @@ function AdminHome({id}: {id: string}) {
       </details>}
     </Panel>}
     <Panel title="동반 테스트">
-      <p>성효경은 1조 조장, 함께 테스트하는 사람은 테스트 2-1로 2조 조장에 입장합니다. 3~10조는 가상 조원으로 채웁니다.</p>
+      <p>성효경은 1조 조장, 최현주는 2조 조장으로 입장합니다. 3~10조는 가상 조원으로 채웁니다.</p>
       <button type="button" disabled={action.pending} onClick={async () => {
         const result = await action.run<{id: string}>('create',{pairedRehearsal:true})
         if (result) location.hash = href('display',result.id)
