@@ -4,7 +4,7 @@ import { onIdTokenChanged, signInAnonymously, signInWithEmailAndPassword, signOu
 import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
-import type { Control, Guess, Hint, History, Live, Member, Room, Round, Rules, Scores, State } from './types'
+import type { Control, Hint, Live, Member, Room, Round, Rules, Scores, State } from './types'
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
@@ -251,35 +251,26 @@ function WordForm({round, action, room, uid, admin = false, disabled = false}: {
   </Panel>
 }
 
-function Review({id, round, history}: {id: string; round: State['completed'][number]; history?: History}) {
-  const answer = useDoc<{answer:string}>(`sessions/${id}/reveals/${round.key}`)?.value?.answer
-  return <details><summary>라운드 {round.number} · {answer || '정답'}</summary>
-    {round.hints.map((hint,i) => <Meter key={i} {...hint}/>)}
-    <p className="muted">{teams.map(team => `${teamLabel(team)} ${round.gains[team]}점`).join(' · ')}</p>
-    {history?.guesses.map((guess,i) => <GuessLine guess={guess} key={i}/>)}
-  </details>
+function PublishedAnswer({id, round}: {id: string; round: State['completed'][number]}) {
+  const answer = useDoc<{answer: string}>(`sessions/${id}/reveals/${round.key}`)?.value?.answer
+  return <li><b>{round.number}라운드{round.host ? ` · ${teamLabel(round.host)}` : ""}</b><span>{answer || '불러오는 중…'}</span></li>
 }
 
-function Result({state, id, display}: {state: State; id: string; display: boolean}) {
+function PublishedAnswers({id, state, team}: {id: string; state: State; team: string}) {
+  const rounds = state.completed.filter(round => round.host !== team)
+  return <Panel title="다른 조의 출제 정답">
+    {rounds.length
+      ? <ul className="roster">{rounds.map(round => <PublishedAnswer key={round.key} id={id} round={round}/>)}</ul>
+      : <p className="muted">다른 조의 라운드가 끝나면 여기에 정답이 표시됩니다.</p>}
+  </Panel>
+}
+
+function Result({state}: {state: State}) {
   const top = Math.max(...Object.values(state.scores).map(score => score.points))
   const winners = teams.filter(team => state.scores[team].points === top)
-  const [history, setHistory] = useState<History[]>([])
-  const action = useAction(id)
-  async function load() {
-    const report = await action.run<{rounds: History[]}>('results')
-    if (report) setHistory(report.rounds)
-  }
   return <><Panel title={winners.length > 1 ? '공동 우승' : '최종 우승'} className="winner">
     <strong>{winners.map(teamLabel).join(' · ')}</strong><p>{top}점</p>
-  </Panel><Panel title="최종 순위"><Ranked scores={state.scores}/></Panel>
-  {!display && <Panel title="라운드 복습">
-    {!history.length && <button onClick={load} disabled={action.pending}>정답 제출 기록 불러오기</button>}
-    <Notice message={action.error}/>
-    {state.completed.map(round => <Review id={id} key={round.key} round={round} history={history.find(entry => entry.number === round.number)}/>)}
-  </Panel>}</>
-}
-function GuessLine({guess}: {guess: Guess}) {
-  return <p className="guess-line"><b>{teamLabel(guess.team)}</b> {guess.guess} <span className={guess.correct ? 'online' : 'muted'}>{guess.correct ? '정답' : '오답'} · {guess.points}점</span></p>
+  </Panel><Panel title="최종 순위"><Ranked scores={state.scores}/></Panel></>
 }
 
 function EntryHero() {
@@ -337,7 +328,7 @@ function Student({id, user, state, now, defaultEntry}: {id: string; user: User |
     catch (error) { action.setError(optionalMessage(error)) }
   }
   const logoutButton = <button type="button" disabled={action.pending} onClick={() => void logout()}>학생 로그아웃</button>
-  if (state.stage === 5) return <>{logoutButton}<Notice message={action.error}/><Result id={id} state={state} display={false}/></>
+  if (state.stage === 5) return <>{logoutButton}<Notice message={action.error}/><Result state={state}/><PublishedAnswers id={id} state={state} team={member.team}/></>
   return <div className="columns">
     <div className="stack">
       <Panel title={`${member.name}님 · ${teamLabel(member.team)}`}>
@@ -357,6 +348,7 @@ function Student({id, user, state, now, defaultEntry}: {id: string; user: User |
       <Notice message={action.error}/>
     </div><aside className="stack"><Lobby member={member} room={room} user={user} now={now}/>
       {state.stage === 4 && <><Panel title="우리 조 점수"><strong className="big">{state.scores[member.team].points}점</strong></Panel>
+      <PublishedAnswers id={id} state={state} team={member.team}/>
       <Panel title="실시간 순위"><Ranked scores={state.scores} mine={member.team} solved={state.round?.solved}/></Panel></>}
     </aside>
   </div>
@@ -549,20 +541,22 @@ function parseVocabulary(raw: string, file: string) {
 }
 
 function SubmissionOverview({round, live}: {round: Round; live: Live}) {
+  const attempt = round.attempt ?? 1
+  const submittedTeams = new Set(live.guesses.filter(entry => (entry.attempt ?? 1) === attempt).map(entry => entry.team))
   return <Panel title="조별 정답 제출">
     <p className={round.solved.length ? 'status-callout' : 'muted'} role="status">
-      {round.solved.length ? `제출한 답 중에 정답이 있습니다. · ${round.solved.length}개 조 정답` : '아직 정답을 맞힌 조가 없습니다.'}
+      {round.solved.length ? `제출한 답 중에 정답이 있습니다. · ${round.solved.length}개 조 정답` : round.closed ? '정답을 맞힌 조가 없습니다.' : `이번 차수 제출 · ${submittedTeams.size}개 조`}
     </p>
-    <details key={`${round.key}:${round.attempt ?? 1}`}>
+    <details key={round.key}>
       <summary>단어 보기</summary>
       <ul className="roster">
         {teams.map(team => {
-          const entries = live.guesses.filter(entry => entry.team === team &&
-            (entry.attempt ?? 1) === (round.attempt ?? 1))
-          const last = entries.at(-1)
+          const last = live.guesses.filter(entry => entry.team === team).at(-1)
+          const submittedAttempt = last?.attempt ?? 1
           return <li key={team}><b>{teamLabel(team)}</b>
             {team === round.host ? <small>출제</small> : last
-              ? <span>{last.guess}{round.closed ? ` · ${last.correct ? '정답' : '오답'}` : ''}</span>
+              ? <span>{last.guess}{round.phase && ` · ${submittedAttempt}차`}
+                {round.closed ? ` · ${last.correct ? '정답' : '오답'}` : submittedAttempt < attempt ? ' · 이번 차수 미제출' : ''}</span>
               : <small>미제출</small>}
           </li>
         })}
@@ -678,7 +672,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
     </Panel>}
     {state.stage < 3 && <ProjectedRoster roster={roster}/>}
     <SimilarityGuide/>
-    {state.stage === 5 ? <Result id={id} state={state} display/> : <Arena state={state} now={now} answer={live?.answer}/>}
+    {state.stage === 5 ? <Result state={state}/> : <Arena state={state} now={now} answer={live?.answer}/>}
     {state.pairedRehearsal && round?.phase === 'hint' && !round.closed &&
       Number(round.host) > 2 && !control.leaders[round.host] && live && <details>
       <summary>가상 출제 조 힌트 입력</summary>
