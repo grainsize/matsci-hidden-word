@@ -110,8 +110,8 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
     <div className="arena-title"><div><p className="kicker">{r?.number ? `ROUND ${String(r.number).padStart(2,'0')} / ${state.totalRounds ?? 10}` : `STAGE ${String(state.stage).padStart(2, '0')}`}</p>
       <h1>{stages[state.stage]}</h1>
       {r && <p className="muted">{r.number ? `${teamLabel(r.host)} 출제` : '교수자 출제'}</p>}</div><Timer state={state} now={now}/></div>
-    {r && <Panel title={r.closed && !display ? '공개 정답' : '숨겨진 단어'}>
-      <div className="secret" aria-label={r.closed && !display ? undefined : '숨겨진 단어'}>{r.closed && !display ? answer || '정답을 불러오는 중…' : '？ ？ ？ ？'}</div>
+    {r && <Panel title={r.closed && r.solved.length > 0 && !display ? '공개 정답' : '숨겨진 단어'}>
+      <div className="secret" aria-label={r.closed ? undefined : '숨겨진 단어'}>{r.closed && !r.solved.length ? '맞힌 조가 없어 정답을 공개하지 않습니다.' : r.closed && !display ? answer || '정답을 불러오는 중…' : '？ ？ ？ ？'}</div>
       {r.phase && !r.closed && <div className="phase-panel" data-phase={r.phase}>
         <div className="between"><strong>{r.phase === 'hint' ? '힌트 제시' : '정답 추리'}</strong>
           {r.number > 0 && <span className="tag">정답 {Math.max(1, 4 - r.number)}점</span>}</div>
@@ -146,7 +146,7 @@ function SimilarityGuide() {
       <li><strong>같은 개념 · 100%</strong><span>띄어쓰기와 대소문자 차이를 정리하고 용어집의 한글명, 영어명, 약어, 음역을 비교합니다. 예를 들어 적층결함과 stacking fault, 스태킹폴트는 같은 개념입니다. 정답과 같은 개념은 힌트로 제출할 수 없습니다.</span></li>
       <li><strong>상위 범주와 측정량</strong><span>등록된 상위 범주는 한 단계 위 79%, 두 단계 위 68%, 세 단계 위 60%입니다. 예를 들어 적층결함의 바로 위 범주는 면결함이고, 그 위는 결함입니다. 등록 개념에 율·률·속도·계수·지수를 붙인 측정 용어는 보통 90%입니다. 개별 검토한 용어쌍은 별도의 점수가 적용됩니다.</span></li>
       <li><strong>뜻과 관계 비교</strong><span>그 밖에는 언어 모델이 용어명과 사전 정의, 등록된 관련어를 읽고 두 표현을 숫자 벡터로 바꿉니다. 벡터의 방향이 가까울수록 모델 점수가 높아집니다. 직접 관련어로 등록된 쌍은 86~95%, 같은 개념군은 58~95% 범위로 보정합니다. 해당 관계가 확인되지 않은 단어쌍의 모델 점수는 최대 84.9%입니다.</span></li>
-      <li><strong>게임 진행</strong><span>기본 기준 {defaultHintThreshold}% 이상이면 추리가 바로 열립니다. 제한 시간이 끝나거나 힌트 제출 한도에 도달해도 추리가 열립니다. 답안은 정답과 같은 개념인지 판정하며, 관련도가 높은 다른 용어는 오답입니다.</span></li>
+      <li><strong>게임 진행</strong><span>기본 기준 {defaultHintThreshold}% 이상이면 추리가 바로 열립니다. 제한 시간이 끝나거나 힌트 제출 한도에 도달해도 추리가 열립니다. 실전 답안은 출제 정답과 유사도가 65% 이상이면 인정됩니다. 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다. 맞힌 조가 있을 때 라운드 종료 후 정답이 공개됩니다.</span></li>
     </ol>
   </details>
 }
@@ -257,11 +257,12 @@ function PublishedAnswer({id, round}: {id: string; round: State['completed'][num
 }
 
 function PublishedAnswers({id, state, team}: {id: string; state: State; team: string}) {
-  const rounds = state.completed.filter(round => round.host !== team)
+  const rounds = state.completed.filter(round => round.host !== team && (round.published ??
+    Object.entries(round.gains).some(([group, points]) => group !== round.host && points > 0)))
   return <Panel title="다른 조의 출제 정답">
     {rounds.length
       ? <ul className="roster">{rounds.map(round => <PublishedAnswer key={round.key} id={id} round={round}/>)}</ul>
-      : <p className="muted">다른 조의 라운드가 끝나면 여기에 정답이 표시됩니다.</p>}
+      : <p className="muted">맞힌 조가 있는 라운드의 정답이 여기에 표시됩니다.</p>}
   </Panel>
 }
 
@@ -311,7 +312,7 @@ function Student({id, user, state, now, defaultEntry}: {id: string; user: User |
   const member = membership?.value
   const room = useDoc<Room>(member ? `sessions/${id}/teams/${member.team}` : '')?.value
   const action = useAction(id)
-  const reveal = useDoc<{answer:string}>(member && state.round?.closed ? `sessions/${id}/reveals/${state.round.key}` : '')?.value
+  const reveal = useDoc<{answer:string}>(member && state.round?.closed && state.round.solved.length > 0 ? `sessions/${id}/reveals/${state.round.key}` : '')?.value
   useEffect(() => {
     if (!member) return
     const ping = () => { void invoke('ping',{id}).catch(() => undefined) }

@@ -92,7 +92,7 @@ const {words} = await admin('vocab')
 await admin('vocab',{words:words.map(word=>word.eligible && !word.related.includes('전위')
   ? {...word,related:[...word.related,'전위']} : word)})
 let round
-const guess = (team, word) => callStudent(leaders[team],'guess',{round:round.key,attempt:round.attempt,word,requestId:randomUUID()})
+const guess = (team, word, failure) => callStudent(leaders[team],'guess',{round:round.key,attempt:round.attempt,word,requestId:randomUUID()},failure)
 await stage(1)
 assert.equal((await publicState()).stage,1)
 assert.equal((await callStudent(leaders['6'],'practice',{base:'전위',word:'Dislocation'})).score,100)
@@ -189,7 +189,8 @@ for (let number=1;number<=3;number++) {
       if (guessingMember)
         await callStudent(guessingMember,'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'PERMISSION_DENIED')
     }
-    const first = await guess(others[0], number === 3 ? '우산' : selected[host])
+    if (number === 1) await guess(others[0], '전위', 'FAILED_PRECONDITION')
+    const first = await guess(others[0], number === 3 ? '우산' : number === 1 ? selected[host] + '율' : selected[host])
     assert.deepEqual(first,{received:true})
     assert.deepEqual((await publicState()).round.solved,[])
     await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'FAILED_PRECONDITION')
@@ -198,7 +199,12 @@ for (let number=1;number<=3;number++) {
   }
   assert((await publicState()).round.closed)
   await read(`${publicPath}/reveals/${round.key}`, null, false)
-  assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,selected[host])
+  if (number === 3) {
+    const reveal = await response(`${dbUrl}/${publicPath}/reveals/${round.key}`, leaders['1'].idToken)
+    assert.equal(reveal.status, 404, 'An unsolved round must have no reveal document')
+  } else {
+    assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,selected[host])
+  }
   assert.equal((await publicState()).round.gains[number === 3 ? host : others[0]],number === 3 ? 6 : 4 - number)
   if (number < 3) await admin('next')
 }
@@ -209,6 +215,7 @@ assert.deepEqual(await call(null,'studentEntry'),{id:null})
 assert.equal(final.completed.length,3)
 const results = await callStudent(leaders['1'],'results')
 assert.equal(results.rounds.length,3)
+assert(!Object.hasOwn(results.rounds[2], 'answer'))
 const exported = await admin('export')
 assert.equal(exported.rounds.length,3)
 assert.equal(exported.roster.length,67)

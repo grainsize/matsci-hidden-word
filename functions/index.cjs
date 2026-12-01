@@ -9,6 +9,7 @@ const {randomUUID, randomBytes, createHash} = require('node:crypto');
 const {teams, roundCount, defaultHosts, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
+const guessThreshold = 65;
 
 const credentialJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 if (credentialJson) {
@@ -79,7 +80,7 @@ function finishRound(tx, r, state, config, live) {
   tx.set(r.session, state);
   tx.set(r.control, config);
   tx.set(r.archive(state.round.key), live);
-  tx.set(r.reveal(state.round.key), {answer: live.answer});
+  if (state.round.solved.length) tx.set(r.reveal(state.round.key), {answer: live.answer});
 }
 
 async function expire(id, now = Date.now()) {
@@ -338,7 +339,9 @@ async function command(req) {
     if (state?.stage !== 5 || (!member && req.auth.token.admin !== true))
       reject('최종 결과는 참가자에게 제공됩니다.', 'permission-denied');
     const archive = (await db.getAll(...config.archive.map(r.archive))).map(data);
-    return {rounds: archive.filter(round => round.number > 0).map(({number, answer, guesses}) => ({number, answer, guesses}))};
+    return {rounds: archive.filter(round => round.number > 0).map(({number, answer, guesses}) => ({
+      number, guesses, ...(req.auth.token.admin === true || guesses.some(guess => guess.correct) ? {answer} : {})
+    }))};
   }
   if (action === 'join') {
     const shard = digest(uid).slice(0, 1);
@@ -378,6 +381,23 @@ async function command(req) {
     if (round.hints.some(entry => concept(entry.word, words).key === hint.key)) reject('이미 사용한 힌트입니다.');
     await limit('similarity-' + action, uid, 2500);
     computed = {key: round.key, attempt: round.attempt, identity: hint.key, score: await similarity(db, answer, hint)};
+  }
+
+  let evaluatedGuess;
+  if (action === 'guess') {
+    const [state, config, live, member, dict] =
+      (await db.getAll(r.session, r.control, r.live, r.member(uid), r.vocab)).map(data);
+    const round = state?.round;
+    if (round?.phase === 'guess' && !round.closed && !state.paused && now < state.deadline &&
+        round.key === p.round && round.attempt === p.attempt && member && member.team !== round.host &&
+        config.leaders[member.team] === uid && !round.submitted.includes(member.team) && validId(p.requestId)) {
+      const words = dict?.words || seed;
+      const guess = concept(short(p.word), words);
+      if (round.hints.some(hint => concept(hint.word, words).key === guess.key))
+        reject('공개된 힌트와 같은 단어는 답안으로 제출할 수 없습니다.');
+      const answer = concept(live.answer, words);
+      evaluatedGuess = {key: round.key, answer: live.answer, correct: await similarity(db, answer, guess) >= guessThreshold};
+    }
   }
 
   const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage','restartRehearsal']);
@@ -654,8 +674,9 @@ async function command(req) {
       if (currentRound.phase !== 'guess' || currentRound.attempt !== p.attempt)
         reject('현재 추리 차수에서만 답을 제출할 수 있습니다.');
       if (currentRound.submitted.includes(team)) reject('이번 차수에는 이미 제출했습니다.');
-      const correct = concept(input, words).key === concept(live.answer, words).key;
-      recordAttemptGuess(state, live, team, input, correct, time);
+      if (evaluatedGuess?.key !== currentRound.key || evaluatedGuess.answer !== live.answer)
+        reject('라운드 상태가 바뀌었습니다. 답안을 다시 제출해 주세요.');
+      recordAttemptGuess(state, live, team, input, evaluatedGuess.correct, time);
       const result = {received: true};
       live.requests[requestId] = result;
       if (state.pairedRehearsal) {

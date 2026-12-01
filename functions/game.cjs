@@ -106,7 +106,7 @@ function closeRound(state, privateRound, rules) {
   delete state.autoCloseAt;
   delete state.practiceLockUntil;
   round.gains = gains;
-  if (round.number) state.completed.push({number: round.number, host: round.host, key: round.key, hints: round.hints, gains});
+  if (round.number) state.completed.push({number: round.number, host: round.host, key: round.key, published: round.solved.length > 0, hints: round.hints, gains});
   else round.trial = privateRound.trial;
 }
 
