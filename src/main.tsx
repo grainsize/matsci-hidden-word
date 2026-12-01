@@ -497,30 +497,68 @@ function AdminHome({id}: {id: string}) {
   const [roster, setRoster] = useState<File | null>(null)
   const [demoStudentName, setDemoStudentName] = useState('')
   const [created, setCreated] = useState<{id: string; codes: Code[]}>()
+  const [knownClass, setKnownClass] = useState<{id: string; stage: number} | null>()
+  const [lookupError, setLookupError] = useState('')
+  const preferred = localStorage.getItem('matsci-last-real') || localStorage.getItem('matsci-last-admin') || ''
   const action = useAction(id)
-  async function create(demo: boolean) {
+
+  useEffect(() => {
+    if (emulated) return
+    let cancelled = false
+    void invoke<{session: {id: string; stage: number} | null}>('existingClass', {preferred}).then(result => {
+      if (!cancelled) setKnownClass(result.session)
+    }).catch(failure => {
+      if (!cancelled) setLookupError(optionalMessage(failure))
+    })
+    return () => {cancelled = true}
+  }, [preferred])
+
+  async function create(mode: 'practice' | 'reuse' | 'upload') {
     try {
-      const profile = demo ? undefined : JSON.parse(await roster!.text())
-      const output = await action.run<{id: string; codes: Code[]}>('create', demo ? {demo, demoStudentName: demoStudentName.trim()} : {demo, roster: profile})
-      if (output) {
-        localStorage.setItem('matsci-last-admin',output.id)
-        setCreated(output)
-        if (demo) location.hash = href('admin',output.id)
-      }
+      const body = mode === 'practice' ? {demo: true, demoStudentName: demoStudentName.trim()}
+        : mode === 'reuse' ? {reuseRoster: true, preferred}
+        : {roster: JSON.parse(await roster!.text())}
+      const output = await action.run<{id: string; codes: Code[]}>('create', body)
+      if (!output) return
+      if (mode !== 'practice') localStorage.setItem('matsci-last-real', output.id)
+      if (output.codes.length) setCreated(output)
+      else location.hash = href('admin', output.id)
     } catch (failure) { action.setError(optionalMessage(failure)) }
   }
-  return <Panel title="게임 세션 만들기">
-    <div className="formgrid">
-      <label>수업 명단 JSON<input type="file" accept=".json" onChange={e => setRoster(e.target.files?.[0] || null)}/></label>
-      <button className="primary" onClick={()=>create(false)} disabled={emulated || !roster || action.pending || !!created}>수업 세션 생성</button>
-      <label>내 연습 참가 이름 (선택)<input value={demoStudentName} onChange={e=>setDemoStudentName(e.target.value)} maxLength={40} placeholder="학생으로 입장할 이름"/></label>
-      <button onClick={()=>create(true)} disabled={action.pending || !!created}>가상 학생 67명으로 테스트 세션 생성</button>
-    </div>
+
+  async function startReal() {
+    if (knownClass && knownClass.stage < 5) {
+      if (await action.run('publishEntry', {id: knownClass.id})) location.hash = href('admin', knownClass.id)
+    } else {
+      await create('reuse')
+    }
+  }
+
+  return <div className="stack">
+    <Panel title="연습 모드">
+      <div className="formgrid">
+        <label>내 연습 이름 (선택)<input value={demoStudentName} onChange={e=>setDemoStudentName(e.target.value)} maxLength={40} placeholder="학생으로 입장할 이름"/></label>
+        <button className="primary" onClick={()=>void create('practice')} disabled={action.pending || !!created}>연습 모드 시작</button>
+      </div>
+      <p className="muted">가상 학생과 조로 예행연습합니다.</p>
+    </Panel>
+    {!emulated && <Panel title="실전 모드">
+      {knownClass && <button className="primary" onClick={startReal} disabled={action.pending || !!created}>실전 모드 시작</button>}
+      {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
+      {lookupError && <Notice message={lookupError}/>}
+      {knownClass === null && <p>아직 등록된 실전 명단이 없습니다. 첫 수업에서 한 번만 등록하세요.</p>}
+      {knownClass !== undefined && <details open={knownClass === null || undefined}>
+        <summary>{knownClass ? '새 명단으로 수업 만들기' : '첫 실전 명단 등록'}</summary>
+        <div className="formgrid">
+          <label>수업 명단 JSON<input type="file" accept=".json" onChange={e => setRoster(e.target.files?.[0] || null)}/></label>
+          <button onClick={()=>void create('upload')} disabled={!roster || action.pending || !!created}>명단 등록</button>
+        </div>
+      </details>}
+      {created && <div className="row"><button onClick={() => saveCodes(created.codes)}>학생 개인 코드 CSV 저장</button>
+        <a className="button primary" href={href('admin',created.id)}>실전 대기실 열기</a></div>}
+    </Panel>}
     <Notice message={action.error}/>
-    {created && <div className="row"><button onClick={() => saveCodes(created.codes)}>학생 개인 코드 CSV 저장</button>
-      <a className="button primary" href={href('admin',created.id)}>세션 열기</a></div>}
-    {!created && localStorage.getItem('matsci-last-admin') && <a className="button" href={href('admin',localStorage.getItem('matsci-last-admin')!)}>최근 세션 열기</a>}
-  </Panel>
+  </div>
 }
 const saveCodes = (codes: Code[]) => download('개인-입장-코드.csv', csv([['이름','조','개인 코드'], ...codes.map(c => [c.name,c.team,c.code])]), 'text/csv;charset=utf-8')
 
@@ -811,7 +849,7 @@ function App() {
   return <div className={mode === 'display' ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
-        {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>새 세션</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
+        {mode === 'admin' && identity?.admin ? <><a href={href('admin','')}>모드 선택</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
           : <><a href={href('','')}>학생 입장</a><a href={href('display','')}>프로젝터</a><a href={adminHref(id)}>교수자</a></>}
       </nav></header>
     <main className={!id && mode !== 'admin' ? 'stack entrance' : 'stack'}>{content}</main>

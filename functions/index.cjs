@@ -124,6 +124,18 @@ function readRoster(input) {
   });
 }
 
+async function existingClass(preferred) {
+  const current = (await entryRef.get()).data()?.id;
+  for (const id of new Set([current, preferred])) {
+    if (!validId(id)) continue;
+    const state = (await references(id).session.get()).data();
+    if (state?.demo === false) return {id, stage: state.stage};
+  }
+  const snapshot = await db.collection('sessions').where('demo', '==', false).limit(1).get();
+  const session = snapshot.docs[0];
+  return session ? {id: session.id, stage: session.data().stage} : null;
+}
+
 async function create(req) {
   adminOnly(req);
   const demo = req.data.demo === true;
@@ -132,7 +144,11 @@ async function create(req) {
     Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) =>
       team === '1' && index === 0 ? demoName : `테스트 ${team}-${index + 1}`))} : req.data.roster;
   if (local && !demo) reject('로컬 테스트 환경에서는 가상 학생만 사용할 수 있습니다.');
-  const roster = readRoster(groupFile);
+  const source = !demo && req.data.reuseRoster === true ? await existingClass(req.data.preferred) : null;
+  if (!demo && req.data.reuseRoster === true && !source) reject('등록된 실전 명단이 없습니다.');
+  const previous = source ? (await references(source.id).roster.get()).data()?.members : null;
+  if (source && !previous?.length) reject('실전 명단을 불러오지 못했습니다.');
+  const roster = source ? previous : readRoster(groupFile);
   const id = randomBytes(8).toString('hex');
   const r = references(id);
   const settings = {rules: {...defaults, codes: !demo}, selected: {}, leaders: {}, archive: [], engine: version};
@@ -140,10 +156,10 @@ async function create(req) {
   batch.create(r.session, fresh(Date.now() + 1000 * defaults.stageSeconds[0], demo));
   if (!demo) batch.set(entryRef, {id});
   batch.create(r.control, settings);
-  batch.create(r.roster, {members: roster.map(({code, ...student}) => ({...student, codeHash: digest(code)}))});
+  batch.create(r.roster, {members: source ? roster : roster.map(({code, ...student}) => ({...student, codeHash: digest(code)}))});
   for (const team of teams) batch.create(r.team(team), teamView(settings, roster, team));
   await batch.commit();
-  return {id, codes: demo ? [] : roster.map(({name, team, code}) => ({name, team, code}))};
+  return {id, codes: demo || source ? [] : roster.map(({name, team, code}) => ({name, team, code}))};
 }
 
 function settingsFrom(input) {
@@ -205,6 +221,10 @@ async function command(req) {
     if (!local) reject('로컬 에뮬레이터 전용입니다.', 'permission-denied');
     await getAuth().setCustomUserClaims(uid, {admin: true});
     return {ok: true};
+  }
+  if (action === 'existingClass') {
+    adminOnly(req);
+    return {session: local ? null : await existingClass(p.preferred)};
   }
   if (action === 'create') return create(req);
   if (!validId(id)) reject('세션 주소를 확인하세요.', 'invalid-argument');
