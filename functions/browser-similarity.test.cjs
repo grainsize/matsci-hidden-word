@@ -9,7 +9,7 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     root: join(__dirname, '..'), server: {middlewareMode: true, hmr: false}
   });
   try {
-    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint} = await server.ssrLoadModule('/src/browserVocabulary.ts');
+    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint, browserRelatedClues: clues} = await server.ssrLoadModule('/src/browserVocabulary.ts');
     const unrelated = score('고분자', '마르텐사이트');
     for (const term of ['원자', '탄소', '수소']) {
       const similarity = score('고분자', term);
@@ -26,6 +26,13 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     assert.equal(score('시효', '석출'), 86);
     const dictionary = readFileSync(join(__dirname, 'vocabulary.txt'), 'utf8').split('\n')
       .filter(line => line && !line.startsWith('#')).map(line => line.split('|')[0]);
+    const practice = require('./practice-examples.json');
+    for (const answer of [...answerPool, ...practice]) {
+      const mapped = clues(answer);
+      assert(mapped.length >= 5, `Only ${mapped.length} mapped clues for ${answer}`);
+      assert.equal(new Set(mapped.map(clue => clue.word)).size, mapped.length);
+      assert(mapped.every(clue => clue.score === hint(answer, clue.word) && score(answer, clue.word) < 100));
+    }
     for (const answer of answerPool) {
       const validClues = dictionary.filter(term => {
         const similarity = score(answer, term);

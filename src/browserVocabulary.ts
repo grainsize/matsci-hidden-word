@@ -1,6 +1,7 @@
 import source from '../functions/vocabulary.txt?raw'
 import pool from '../functions/answer-pool.txt?raw'
 import relations from '../functions/concept-relations.txt?raw'
+import hintSource from '../functions/hint-relations.txt?raw'
 import hierarchy from '../functions/concept-hierarchy.txt?raw'
 import groups from '../functions/concept-groups.txt?raw'
 import practice from '../functions/practice-examples.json'
@@ -98,12 +99,15 @@ export function browserSimilarity(left: string, right: string) {
   return Math.max(groupScore, indirect, semanticScore(a, b), descriptionScore(left, right), descriptionScore(right, left))
 }
 
-// These clues describe the target without qualifying as answers themselves.
-const hintRelations = new Map([
-  [canonical('고분자'), new Set([
-    '단량체', '중합', '가교', '반복단위', '분자량', '점탄성', '분자사슬', '사슬'
-  ].map(canonical))]
-])
+// Directed relationships are used for clues. Answer scoring remains symmetric.
+const hintRelations = new Map(rows(hintSource).map(([answer, ...clues]) => [answer, new Set(clues)]))
+
+export function browserRelatedClues(answer: string) {
+  return [...(hintRelations.get(canonical(answer)) ?? [])]
+    .map(word => ({word, score: browserHintSimilarity(answer, word)}))
+    .filter(clue => clue.score >= 65 && clue.score < 100)
+    .sort((a, b) => b.score - a.score)
+}
 
 export function browserHintSimilarity(answer: string, clue: string) {
   const score = browserSimilarity(answer, clue)
