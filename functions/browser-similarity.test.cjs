@@ -9,7 +9,7 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     root: join(__dirname, '..'), server: {middlewareMode: true, hmr: false}
   });
   try {
-    const {answerPool, browserSimilarity: score} = await server.ssrLoadModule('/src/browserVocabulary.ts');
+    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint} = await server.ssrLoadModule('/src/browserVocabulary.ts');
     const unrelated = score('고분자', '마르텐사이트');
     for (const term of ['원자', '탄소', '수소']) {
       const similarity = score('고분자', term);
@@ -17,6 +17,11 @@ test('browser similarity covers semantic clues while retaining game thresholds',
       assert.equal(similarity, score(term, '고분자'));
     }
     assert.equal(score('고분자', '폴리머'), 100);
+    assert.equal(hint('고분자', '폴리머'), 100);
+    for (const term of ['단량체', '중합', '가교', '반복단위', '분자량', '점탄성', '분자사슬', '사슬']) {
+      assert(hint('고분자', term) >= 65 && hint('고분자', term) < 100);
+      assert(score('고분자', term) < 65);
+    }
     assert.equal(score('고분자', '열가소성수지'), 79);
     assert.equal(score('시효', '석출'), 86);
     const dictionary = readFileSync(join(__dirname, 'vocabulary.txt'), 'utf8').split('\n')

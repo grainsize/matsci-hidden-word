@@ -98,6 +98,18 @@ export function browserSimilarity(left: string, right: string) {
   return Math.max(groupScore, indirect, semanticScore(a, b), descriptionScore(left, right), descriptionScore(right, left))
 }
 
+// These clues describe the target without qualifying as answers themselves.
+const hintRelations = new Map([
+  [canonical('고분자'), new Set([
+    '단량체', '중합', '가교', '반복단위', '분자량', '점탄성', '분자사슬', '사슬'
+  ].map(canonical))]
+])
+
+export function browserHintSimilarity(answer: string, clue: string) {
+  const score = browserSimilarity(answer, clue)
+  return hintRelations.get(canonical(answer))?.has(canonical(clue)) ? Math.max(72, score) : score
+}
+
 export function browserAutomaticHint(answer: string) {
   const entry = words.get(normalize(answer))
   if (entry && [entry.name, entry.english, ...entry.aliases].every(label => !normalize(entry.definition).includes(normalize(label)))) return entry.definition
@@ -107,7 +119,7 @@ export function browserAutomaticHint(answer: string) {
 
 export function browserBotHint(answer: string) {
   for (const entry of entries) {
-    const score = browserSimilarity(answer, entry.name)
+    const score = browserHintSimilarity(answer, entry.name)
     if (score >= 65 && score < 100) return {word: entry.name.replace(/\s+/gu, ''), score}
   }
 }

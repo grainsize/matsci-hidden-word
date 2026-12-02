@@ -5,7 +5,7 @@ import QRCode from 'qrcode'
 import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary } from './Dictionary'
 import { auth, db } from './firebase'
-import { answerPool, browserAutomaticHint, browserBotHint, browserSimilarity } from './browserVocabulary'
+import { answerPool, browserAutomaticHint, browserBotHint, browserHintSimilarity, browserSimilarity } from './browserVocabulary'
 
 const threshold = 65
 const invalidHintMessage = '정답과 같은 단어나 이미 사용한 힌트는 제출할 수 없습니다.'
@@ -91,7 +91,7 @@ function BrowserGameGuide() {
       <ol className="guide-steps">
         <li><strong>같은 개념은 100%</strong><span>띄어쓰기와 대소문자를 정리하고, 등록된 한글명·영어명·약어·음역을 같은 개념으로 처리합니다. 예를 들어 적층결함, stacking fault, 스태킹폴트는 100%입니다.</span></li>
         <li><strong>등록된 재료과학 관계</strong><span>상위 범주 한 단계는 79%, 두 단계는 68%, 세 단계는 60%입니다. 등록된 직접 관련어는 86%, 별도로 연결한 공정·조직·물성 관계는 78%입니다. 검토한 개별 단어쌍에는 별도 점수를 적용합니다. 예를 들어 시효와 석출은 86%입니다.</span></li>
-        <li><strong>간접 관련성과 0%</strong><span>같은 개념군은 최소 58%, 공통 관련어를 가진 쌍은 최소 48%입니다. 사전 용어는 다국어 AI 모델로 용어명과 정의를 비교합니다. 모델 점수만으로는 최대 64%이며, 등록된 관계가 65% 기준을 넘는지 결정합니다. 사전 밖 표현은 정의에 등장하는지도 확인합니다. 입력 순서를 바꿔도 점수는 같습니다.</span></li>
+        <li><strong>간접 관련성과 0%</strong><span>같은 개념군은 최소 58%, 공통 관련어를 가진 쌍은 최소 48%입니다. 사전 용어는 다국어 AI 모델로 용어명과 정의를 비교합니다. 모델 점수만으로는 최대 64%이며, 검토한 재료과학 관계는 65% 기준을 넘을 수 있습니다. 일부 구조·공정·물성 용어는 힌트로 통과할 수 있어도 답안으로는 별도 판정합니다. 사전 밖 표현은 정의에 등장하는지도 확인합니다. 입력 순서를 바꿔도 점수는 같습니다.</span></li>
         <li><strong>게임 적용</strong><span>힌트가 {threshold}% 이상이면 추리가 바로 열립니다. 10개까지 기준에 못 미치면 자동 힌트가 나옵니다. 답안도 {threshold}% 이상이면 인정되며, 정답과 같은 단어는 힌트로, 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다.</span></li>
       </ol>
     </details>
@@ -271,7 +271,7 @@ export function BrowserClass() {
   async function hint() {
     if (!room || !secret || now >= room.deadline) return
     const guess = word.trim()
-    const score = browserSimilarity(secret, guess)
+    const score = browserHintSimilarity(secret, guess)
     if (score === 100 || room.hints.some(entry => browserSimilarity(entry.word, guess) === 100))
       throw Error(invalidHintMessage)
     const hints = [...room.hints, {word: guess, score}]
