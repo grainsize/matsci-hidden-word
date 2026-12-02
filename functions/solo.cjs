@@ -1,6 +1,6 @@
 const {randomInt, randomUUID} = require('node:crypto');
 const {HttpsError} = require('firebase-functions/v2/https');
-const {teams, defaults, scoreboard, startRound, addHint, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
+const {teams, defaults, scoreboard, startRound, addHint, startGuessing, recordAttemptGuess, resolveAttempt, startNextAttempt} = require('./game.cjs');
 const {seed, concept, automaticHint} = require('./vocabulary.cjs');
 const {knownScore, similarity} = require('./engine.cjs');
 
@@ -103,12 +103,14 @@ async function soloCommand(db, uid, p) {
       if (round || !game.candidates.includes(p.word)) reject('출제 후보를 선택하세요.');
       open(game, {host: '0', answer: p.word, solveAt: randomInt(2, 5)}, 1, now);
     } else if (!round || round.key !== p.round || round.attempt !== p.attempt) {
-      return view(game);
+      return view(game, p.action === 'soloProjectorNextAttempt');
     } else if (p.action === 'soloNext' && round.closed) {
       const next = game.schedule[round.number - 1];
       if (next) open(game, next, round.number + 1, now);
       else game.finished = true;
-    } else if (round.closed) {
+    } else if (p.action === 'soloNextAttempt' || p.action === 'soloProjectorNextAttempt') {
+      if (!startNextAttempt(game, defaults, now)) return view(game, p.action === 'soloProjectorNextAttempt');
+    } else if (round.closed || round.awaitingNext) {
       return view(game);
     } else if (now >= round.deadline) {
       if (round.phase === 'hint') startGuessing(game, defaults, now);
@@ -136,7 +138,7 @@ async function soloCommand(db, uid, p) {
       } else reject('현재 단계에서 단어를 제출할 수 없습니다.');
     } else reject('현재 단계에 맞는 버튼을 선택하세요.');
     tx.set(ref, game);
-    return view(game);
+    return view(game, p.action === 'soloProjectorNextAttempt');
   });
 }
 

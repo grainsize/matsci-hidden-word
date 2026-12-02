@@ -87,17 +87,29 @@ const soloTurn = (action, extra = {}, error) => soloAction(action, {
 soloGame = await soloTurn('soloWord', {word: clue.ko})
 assert.equal(soloGame.round.phase, 'guess')
 soloGame = await soloTurn('soloBots')
-assert.equal(soloGame.round.attempt, 2)
+assert.equal(soloGame.round.attempt, 1)
+assert(soloGame.round.awaitingNext)
 assert.equal(soloGame.round.closed, false)
 assert.equal(soloGame.guesses.length, 10)
 const projected = await projector()
-assert.equal(projected.round.attempt, 2)
+assert.equal(projected.round.attempt, 1)
+assert(projected.round.awaitingNext)
 assert.equal(projected.answer, undefined)
 assert.deepEqual(projected.guesses, soloGame.guesses)
 assert.deepEqual(projected.scores, soloGame.scores)
 assert.deepEqual(soloGame.guesses.map(guess => guess.team), groups)
 assert(soloGame.guesses.every(guess => guess.guess && !guess.correct && guess.attempt === 1))
-while (!soloGame.round.closed) soloGame = await soloTurn('soloBots')
+const nextAttempt = {id: solo.localId, round: soloGame.round.key, attempt: 1}
+await soloAction('soloProjectorNextAttempt', nextAttempt, 'PERMISSION_DENIED')
+const projectedNext = await call(adminToken, 'soloProjectorNextAttempt', nextAttempt)
+assert.equal(projectedNext.round.attempt, 2)
+assert.equal(projectedNext.answer, undefined)
+soloGame = await soloAction('soloState')
+assert.equal(soloGame.round.attempt, 2)
+while (!soloGame.round.closed) {
+  if (soloGame.round.awaitingNext) soloGame = await soloTurn('soloNextAttempt')
+  else soloGame = await soloTurn('soloBots')
+}
 assert(soloGame.guesses.length >= 20)
 for (const team of groups) {
   soloGame = await soloTurn('soloNext')
@@ -277,6 +289,13 @@ for (let number=1;number<=3;number++) {
     await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'FAILED_PRECONDITION')
     const results = await Promise.all(others.slice(1).map(team=>guess(team, number === 3 ? '우산' : practice[host])))
     assert(results.every(result=>result.received))
+    if (attempt < lastAttempt) {
+      const waiting = (await publicState()).round
+      assert.equal(waiting.attempt, attempt)
+      assert(waiting.awaitingNext)
+      await callStudent(leaders[others[0]], 'startNextAttempt', {round: waiting.key, attempt}, 'PERMISSION_DENIED')
+      await admin('startNextAttempt', {round: waiting.key, attempt})
+    }
   }
   assert((await publicState()).round.closed)
   await read(`${publicPath}/reveals/${round.key}`, null, false)

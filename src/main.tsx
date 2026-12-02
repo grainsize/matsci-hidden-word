@@ -89,7 +89,7 @@ function Panel({title, children, className = ''}: {title: string; children: Reac
 }
 function Timer({state, now}: {state: State; now: number}) {
   const seconds = Math.max(0, Math.ceil((state.paused ? state.remaining : state.deadline - now) / 1000))
-  return <div className="clock"><span>{state.paused ? '일시정지' : state.round?.closed ? '라운드 종료' : '남은 시간'}</span>
+  return <div className="clock"><span>{state.paused ? '일시정지' : state.round?.closed ? '라운드 종료' : state.round?.awaitingNext ? '다음 차 대기' : '남은 시간'}</span>
     <strong>{state.round?.closed ? '00:00' : `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`}</strong></div>
 }
 
@@ -132,7 +132,8 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
       {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
       {!state.paused && now < r.deadline && <HintRetryNotice round={r}/>}
       {r.automaticHint && <div className="phase-panel" role="status"><strong>자동 힌트</strong><p>{r.automaticHint}</p></div>}
-      {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 조장 기기 한 대로 이번 차수의 답을 제출하세요.</p>}
+      {r.awaitingNext && <p className="status-callout" role="status">{r.attempt}차에서 맞힌 조가 없습니다. 전광판에서 다음 차를 시작하면 답안을 제출할 수 있습니다.</p>}
+      {r.hintClosed && !r.closed && !r.awaitingNext && <p className="muted">힌트 제출이 끝났습니다. 조장 기기 한 대로 이번 차수의 답을 제출하세요.</p>}
       {r.solved.length > 0 && <p className="status-callout" role="status">제출한 답 중에 정답이 있습니다. · {r.solved.length}개 조 정답</p>}
       {!!r.gains && !display && <p className="muted">{teams.map(team => `${teamLabel(team)} ${r.gains?.[team] ?? 0}점`).join(' · ')}</p>}
     </Panel>}
@@ -230,7 +231,7 @@ function WordForm({round, action, room, uid, practice = false, admin = false, di
   const submitted = !!room && round.submitted?.includes(room.team)
   const waitingForHints = !!round.phase && !host && round.phase === 'hint'
   const singleDevice = !!round.phase && !leader
-  const canType = !closed && !submitted && !waitingForHints && !singleDevice
+  const canType = !closed && !round.awaitingNext && !submitted && !waitingForHints && !singleDevice
   const proposals = room?.proposals?.round === round.key ? room.proposals.entries : []
   const kind = host ? '힌트' : '정답'
   const ownAnswer = practice ? room?.practiceAnswer : room?.selected
@@ -255,7 +256,7 @@ function WordForm({round, action, room, uid, practice = false, admin = false, di
     {!host && round.phase === 'guess' && canType && !disabled &&
       <p className="status-callout" role="status">추리가 시작됐습니다. 지금 답을 제출할 수 있습니다.</p>}
     {singleDevice && !closed && <p className="status-callout">재료용어사전에서 찾은 단어를 조장에게 말로 제안하세요.</p>}
-    {submitted && !closed && leader && <p className="status-callout" role="status">답이 접수됐습니다. 추리 시간이 끝나면 결과가 공개됩니다.</p>}
+    {submitted && !closed && !round.awaitingNext && leader && <p className="status-callout" role="status">답이 접수됐습니다. 추리 시간이 끝나면 결과가 공개됩니다.</p>}
     {closed && <p className="muted">{room && round.solved.includes(room.team) ? '우리 조가 정답을 맞혔습니다.' : '제출이 끝났습니다.'}</p>}
     {!round.phase && !!proposals.length && <><h3>우리 조 제안</h3><div className="row">
       {proposals.map((p,i) => <button disabled={!canType} key={i} onClick={() => setWord(p.word)}>{p.word} <small>{p.name}</small></button>)}
@@ -665,7 +666,11 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
           if (confirm('게임 기록과 점수를 초기화하고 대기실로 돌아갈까요? 학생 접속은 유지됩니다.'))
             void action.run('reset')
         }}>대기실로 돌아가기</button>}
-        {state.stage < 5 && !round?.closed && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
+        {state.stage < 5 && !round?.closed && !round?.awaitingNext && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
+        {round?.awaitingNext && <button className="primary" disabled={action.pending}
+          onClick={() => void action.run('startNextAttempt', {round: round.key, attempt: round.attempt})}>
+          {(round.attempt ?? 1) + 1}차 추리 시작
+        </button>}
         {round && !round.closed && <button disabled={action.pending} onClick={()=>action.run('close')}>라운드 종료</button>}
         {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 조 출제</button>}
       </div>
@@ -723,16 +728,19 @@ function Solo({now, uid, projector = false}: {now: number; uid: string; projecto
   const [loadError, setLoadError] = useState('')
   const [word, setWord] = useState('')
   const action = useAction('')
+  const version = useRef(0)
   const round = game?.round
-  const expired = !!round && !round.closed && now >= round.deadline
+  const expired = !!round && !round.closed && !round.awaitingNext && now >= round.deadline
 
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout>
     async function refresh() {
+      const revision = version.current
       try {
+        if (revision % 2) return
         const result = await invoke<SoloGame>(projector ? 'soloProjector' : 'soloState', {id: uid})
-        if (active) {
+        if (active && version.current === revision) {
           setGame(result)
           setLoadError('')
           if (projector && localStorage.getItem('matsci-last-solo-projector') !== uid)
@@ -741,7 +749,7 @@ function Solo({now, uid, projector = false}: {now: number; uid: string; projecto
       } catch (error) {
         if (active) setLoadError(optionalMessage(error))
       } finally {
-        if (active && projector) timer = setTimeout(refresh, 2000)
+        if (active) timer = setTimeout(refresh, 2000)
       }
     }
     void refresh()
@@ -749,7 +757,10 @@ function Solo({now, uid, projector = false}: {now: number; uid: string; projecto
   }, [projector, uid])
 
   async function send(command: string, submittedWord?: string) {
-    const result = await action.run<SoloGame>(command, {round: round?.key, attempt: round?.attempt, word: submittedWord})
+    if (version.current % 2) return
+    version.current++
+    const result = await action.run<SoloGame>(command, {id: uid, round: round?.key, attempt: round?.attempt, word: submittedWord})
+    version.current++
     if (!result) return
     setGame(result)
     setWord('')
@@ -776,6 +787,12 @@ function Solo({now, uid, projector = false}: {now: number; uid: string; projecto
         {round.closed ? <>
           <p role="status">{round.solved.length ? `${round.solved.map(teamLabel).join(', ')} 정답` : '맞힌 조가 없습니다.'}</p>
           {!projector && <button className="primary" disabled={action.pending} onClick={() => void send('soloNext')}>{round.number === 11 ? '결과 보기' : '다음 조 출제'}</button>}
+        </> : round.awaitingNext ? <>
+          <p role="status">{round.attempt}차에서 맞힌 조가 없습니다.</p>
+          <button className="primary" disabled={action.pending}
+            onClick={() => void send(projector ? 'soloProjectorNextAttempt' : 'soloNextAttempt')}>
+            {(round.attempt ?? 1) + 1}차 추리 시작
+          </button>
         </> : <>
           <p>{hints ? '힌트 제시' : `${round.attempt}차 추리`} · {Math.max(0, Math.ceil((round.deadline - now) / 1000))}초 남음</p>
           {!projector && (host && !hints
@@ -865,9 +882,9 @@ function App() {
     return () => {cancelled = true;clearInterval(timer)}
   }, [id])
   useEffect(() => {
-    if (!identity?.user || !round || round.closed || state?.paused || now < round.deadline) return
+    if (!identity?.user || !round || round.closed || round.awaitingNext || state?.paused || now < round.deadline) return
     void invoke('tick',{id}).catch(()=>undefined)
-  }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
+  }, [identity?.user, id, round?.key, round?.closed, round?.awaitingNext, state?.paused, !!round && now >= round.deadline])
   let content
   if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
   else if (mode === 'solo') content = identity?.user ? <Solo now={now} uid={identity.user.uid} key={identity.user.uid}/> :

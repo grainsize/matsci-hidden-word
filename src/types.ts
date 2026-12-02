@@ -1,7 +1,7 @@
 export type Score = { points: number; correct: number; wrong: number }
 export type Scores = Record<string, Score>
 export type Hint = { word: string; score: number }
-export type Round = { automaticHint?: string; phase?: 'hint' | 'guess'; threshold?: number; attempt?: number; hintStart?: number; submitted?: string[]; number: number; host: string; key: string; deadline: number; hints: Hint[]; solved: string[]; limit: number; hintClosed: boolean; closed: boolean; gains?: Record<string, number>; trial?: Scores }
+export type Round = { awaitingNext?: boolean; automaticHint?: string; phase?: 'hint' | 'guess'; threshold?: number; attempt?: number; hintStart?: number; submitted?: string[]; number: number; host: string; key: string; deadline: number; hints: Hint[]; solved: string[]; limit: number; hintClosed: boolean; closed: boolean; gains?: Record<string, number>; trial?: Scores }
 export type Completed = { published?: boolean; number: number; host?: string; key: string; hints: Hint[]; gains: Record<string, number> }
 export type State = { gameMode?: 'practice' | 'main'; readyTeams?: string[]; totalRounds?: number; stage: number; deadline: number; paused: boolean; remaining: number; round: Round | null; scores: Scores; completed: Completed[]; demo: boolean; pairedRehearsal?: boolean }
 export type Member = { id: string; name: string; team: string; uid?: string | null; seen?: number }

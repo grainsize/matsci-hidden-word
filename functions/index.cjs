@@ -6,7 +6,7 @@ const {getAuth} = require('firebase-admin/auth');
 const {existsSync, readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {randomUUID, randomBytes, randomInt, createHash} = require('node:crypto');
-const {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
+const {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt, startNextAttempt} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary, automaticHint} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
 const {soloCommand} = require('./solo.cjs');
@@ -86,7 +86,7 @@ async function expire(id, now = Date.now()) {
   const r = references(id);
   return db.runTransaction(async tx => {
     const [state, config, live] = (await tx.getAll(r.session, r.control, r.live)).map(data);
-    if (!state || !config || state.paused || !state.round || state.round.closed || now < state.deadline) return;
+    if (!state || !config || state.paused || !state.round || state.round.closed || state.round.awaitingNext || now < state.deadline) return;
     if (state.round.phase === 'hint') {
       startGuessing(state, config.rules, now);
       tx.set(r.session, state);
@@ -242,12 +242,12 @@ async function command(req) {
     await soloCommand(db, uid, {action: 'soloJoin'});
     return {solo: true};
   }
-  if (action === 'soloProjector') {
+  if (action === 'soloProjector' || action === 'soloProjectorNextAttempt') {
     adminOnly(req);
     if (!validId(id)) reject('0조 전광판 주소를 확인하세요.', 'invalid-argument');
     return soloCommand(db, id, p);
   }
-  if (['soloState','soloRestart','soloChoose','soloWord','soloBots','soloTick','soloNext'].includes(action)) {
+  if (['soloState','soloRestart','soloChoose','soloWord','soloBots','soloTick','soloNext','soloNextAttempt'].includes(action)) {
     if (action === 'soloWord') await limit('solo-word', uid, 10000, 5);
     return soloCommand(db, uid, p);
   }
@@ -378,7 +378,7 @@ async function command(req) {
     const [state, config, live, member, dict] =
       (await db.getAll(r.session, r.control, r.live, r.member(uid), r.vocab)).map(data);
     const round = state?.round;
-    if (round?.phase === 'guess' && !round.closed && !state.paused && now < state.deadline &&
+    if (round?.phase === 'guess' && !round.closed && !round.awaitingNext && !state.paused && now < state.deadline &&
         round.key === p.round && round.attempt === p.attempt && member && member.team !== round.host &&
         config.leaders[member.team] === uid && !round.submitted.includes(member.team) && validId(p.requestId)) {
       const words = dict?.words || seed;
@@ -390,7 +390,7 @@ async function command(req) {
     }
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','publishEntry','backStage','startMain']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','startNextAttempt','publishEntry','backStage','startMain']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','leave','ping','ready','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -403,7 +403,7 @@ async function command(req) {
     const team = member?.team;
     const isLeader = team && config.leaders[team] === uid;
     const currentRound = state.round;
-    const activeRound = currentRound && !currentRound.closed && !state.paused && time < state.deadline;
+    const activeRound = currentRound && !currentRound.closed && !currentRound.awaitingNext && !state.paused && time < state.deadline;
     const finish = () => finishRound(tx, r, state, config, live);
     const open = (number, answer) => {
       tx.set(r.live, setupRound(state, config, number, answer, time));
@@ -530,7 +530,7 @@ async function command(req) {
       return {ok: true};
     }
     if (action === 'pause') {
-      if (currentRound?.closed || state.stage === 5) reject('진행 중인 스테이지가 없습니다.');
+      if (currentRound?.closed || currentRound?.awaitingNext || state.stage === 5) reject('진행 중인 스테이지가 없습니다.');
       if (state.paused) {
         state.deadline = time + state.remaining;
         if (currentRound) {
@@ -556,10 +556,17 @@ async function command(req) {
       tx.set(r.session, state);
       return {ok: true};
     }
+    if (action === 'startNextAttempt') {
+      if (currentRound?.key !== p.round || currentRound?.attempt !== p.attempt ||
+          !startNextAttempt(state, config.rules, time))
+        reject('다음 추리를 시작할 수 없습니다.');
+      tx.set(r.session, state);
+      return {ok: true};
+    }
     if (action === 'close') {
       if (!currentRound || currentRound.closed) reject('진행 중인 라운드가 없습니다.');
       state.paused = false;
-      if (currentRound.phase === 'guess') {
+      if (currentRound.phase === 'guess' && !currentRound.awaitingNext) {
         resolveAttempt(state, live, config.rules, time, true);
         tx.set(r.live, live);
       }

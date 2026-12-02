@@ -70,10 +70,21 @@ function resolveAttempt(state, history, rules, now, forceEnd = false) {
     state.scores[round.host].points += points;
   }
   if (forceEnd || round.solved.length || round.attempt >= guessAttempts) return true;
+  round.awaitingNext = true;
+  round.deadline = state.deadline = now;
+  delete state.autoCloseAt;
+  state.practiceLockUntil = now + 6 * 60 * 60000;
+  return false;
+}
+
+function startNextAttempt(state, rules, now) {
+  const round = state.round;
+  if (!round?.awaitingNext || round.closed) return false;
+  delete round.awaitingNext;
   round.attempt++;
   round.submitted = [];
   startGuessing(state, rules, now);
-  return false;
+  return true;
 }
 
 function scoreGuess(state, privateRound, rules, team, correct, guess, now) {
@@ -101,6 +112,7 @@ function closeRound(state, privateRound, rules) {
   for (const {team, points} of privateRound.guesses) gains[team] += points;
   if (round.number) gains[round.host] += hostAward + (round.hostPoints ?? 0);
   round.closed = true;
+  delete round.awaitingNext;
   delete state.autoCloseAt;
   delete state.practiceLockUntil;
   round.gains = gains;
@@ -108,4 +120,4 @@ function closeRound(state, privateRound, rules) {
   else round.trial = privateRound.trial;
 }
 
-module.exports = {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt};
+module.exports = {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt, startNextAttempt};

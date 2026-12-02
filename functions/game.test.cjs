@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
+const {defaults, fresh, startRound, scoreGuess, addHint, closeRound, scoreboard, startGuessing, recordAttemptGuess, resolveAttempt, startNextAttempt} = require('./game.cjs');
 const {seed, vocabulary, concept, candidates, automaticHint} = require('./vocabulary.cjs');
 const {calculate, domainScore, similarity, knownScore} = require('./engine.cjs');
 
@@ -226,6 +226,11 @@ test('classroom points stay private and second attempts award two points', () =>
   recordAttemptGuess(state, live, '1', '가짜정답', false, 2);
   assert.equal(resolveAttempt(state, live, defaults, 3), false);
   assert.equal(state.scores['6'].points, 1);
+  assert.equal(state.round.attempt, 1);
+  assert.equal(state.round.awaitingNext, true);
+  assert(!Object.hasOwn(state, 'autoCloseAt'));
+  assert(startNextAttempt(state, defaults, 4));
+  assert(!startNextAttempt(state, defaults, 4));
   assert.equal(state.round.attempt, 2);
   assert.equal(state.round.phase, 'guess');
   assert.equal(state.round.hintClosed, true);
@@ -253,6 +258,7 @@ test('a host collects one, two and three points for three misses with valid hint
     assert.equal(state.round.hints.length, 1);
     recordAttemptGuess(state, live, '1', '오답', false, i);
     assert.equal(resolveAttempt(state, live, defaults, i), i === 3);
+    if (i < 3) assert(startNextAttempt(state, defaults, i));
   }
   closeRound(state, live, defaults);
   assert.equal(state.round.gains['9'], 6);
@@ -271,7 +277,8 @@ test('each phase gets two minutes and correct guesses earn points by attempt', (
     const live = {guesses: []};
     for (let miss = 0; miss < index; miss++) {
       assert.equal(resolveAttempt(state, live, defaults, 2000), false);
-      assert.equal(state.round.deadline, 122000);
+      assert(startNextAttempt(state, defaults, 2100));
+      assert.equal(state.round.deadline, 122100);
     }
     recordAttemptGuess(state, live, '2', '정답', true, 3000);
     assert.equal(resolveAttempt(state, live, defaults, 4000), true);
