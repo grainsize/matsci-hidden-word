@@ -98,6 +98,14 @@ function Meter({word, score}: Hint) {
     <div className="track" role="meter" aria-label={word} aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}>
       <span style={{width: `${score}%`}} /></div></div>
 }
+function HintRetryNotice({round}: {round: Round}) {
+  const latest = round.hints.at(-1)
+  if (round.phase !== 'hint' || round.closed || round.hintClosed || !latest || latest.score >= similarityThreshold) return null
+  return <p className="status-callout" role="status" aria-atomic="true">
+    힌트 유사도가 {latest.score.toFixed(1)}%로 기준인 {similarityThreshold}%에 미달했습니다. 출제 조는 다른 힌트를 제출해 주세요.
+  </p>
+}
+
 function Ranked({scores, mine, solved = []}: {scores: Scores; mine?: string; solved?: string[]}) {
   const ranking = teams.slice().sort((a, b) => scores[b].points - scores[a].points || scores[b].correct - scores[a].correct || scores[a].wrong - scores[b].wrong || Number(a) - Number(b))
   return <ol className="ranking">{ranking.map((team, index) => <li key={team} className={mine === team ? 'mine' : ''}>
@@ -122,6 +130,7 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
       </div>}
       <div className="between"><h3>공개 힌트</h3><span className="tag">{r.hints.length - (r.hintStart ?? 0)} / {r.limit}</span></div>
       {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
+      {!state.paused && now < r.deadline && <HintRetryNotice round={r}/>}
       {r.automaticHint && <div className="phase-panel" role="status"><strong>자동 힌트</strong><p>{r.automaticHint}</p></div>}
       {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 조장 기기 한 대로 이번 차수의 답을 제출하세요.</p>}
       {r.solved.length > 0 && <p className="status-callout" role="status">제출한 답 중에 정답이 있습니다. · {r.solved.length}개 조 정답</p>}
@@ -756,6 +765,7 @@ function Solo({now}: {now: number}) {
         </>}
         <h3>공개 힌트</h3>
         {round.hints.map(hint => <Meter key={hint.word} {...hint}/>)}
+        {!expired && <HintRetryNotice round={round}/>}
         {round.automaticHint && <p role="status">자동 힌트 · {round.automaticHint}</p>}
       </>}
       <Notice message={action.error}/>
