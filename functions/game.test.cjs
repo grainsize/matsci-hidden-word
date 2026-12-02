@@ -193,7 +193,7 @@ test('every live answer has at least two distinct dictionary clues that reach 70
     const qualifyingClues = new Set();
     for (const clue of concepts) {
       const score = knownScore(answer, clue);
-      if (score >= defaults.stop && score < 100) {
+      if (score >= 70 && score < 100) {
         qualifyingClues.add(clue.key);
         assert.equal(knownScore(clue, answer), score);
       }
@@ -202,15 +202,15 @@ test('every live answer has at least two distinct dictionary clues that reach 70
   }
 });
 
-test('70% and the tenth hint close hints while leaving guesses open', () => {
+test('65% and the tenth hint close hints while leaving guesses open', () => {
   const round = startRound(1, 'round', defaults, 0);
-  addHint(round, defaults, 'near', 70);
+  addHint(round, 'near', 65);
   assert(round.hintClosed);
   assert(!round.closed);
   const another = startRound(1, 'next', defaults, 0);
-  for (let i=0;i<9;i++) addHint(another,defaults,`hint ${i}`,69.9);
+  for (let i=0;i<9;i++) addHint(another,`hint ${i}`,64.9);
   assert(!another.hintClosed);
-  addHint(another,defaults,'hint 10',20);
+  addHint(another,'hint 10',20);
   assert(another.hintClosed);
   assert(!another.closed);
 });
@@ -221,7 +221,7 @@ test('classroom points stay private and second attempts award two points', () =>
   state.stage = 4;
   state.round = startRound(2, 'key', defaults, 0, '6', true);
   const live = {guesses: []};
-  addHint(state.round, defaults, '금속', 85);
+  addHint(state.round, '금속', 85);
   startGuessing(state, defaults, 0);
   recordAttemptGuess(state, live, '1', '가짜정답', false, 2);
   assert.equal(resolveAttempt(state, live, defaults, 3), false);
@@ -245,7 +245,7 @@ test('a host collects one, two and three points for three misses with valid hint
   state.stage = 4;
   state.round = startRound(3, 'key', defaults, 0, '9', true);
   const live = {guesses: []};
-  addHint(state.round, defaults, '힌트', defaults.stop);
+  addHint(state.round, '힌트', defaults.stop);
   startGuessing(state, defaults, 0);
   for (let i=1;i<=3;i++) {
     assert.equal(state.round.phase, 'guess');
@@ -265,7 +265,7 @@ test('each phase gets two minutes and correct guesses earn points by attempt', (
     state.stage = 4;
     state.round = startRound(1, 'key', defaults, 0, '1', true);
     assert.equal(state.round.deadline, 120000);
-    addHint(state.round, defaults, '힌트', defaults.stop);
+    addHint(state.round, '힌트', defaults.stop);
     startGuessing(state, defaults, 1000);
     assert.equal(state.round.deadline, 121000);
     const live = {guesses: []};

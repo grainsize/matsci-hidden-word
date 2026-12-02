@@ -12,7 +12,7 @@ const defaults = {
   host: 10,
   maxHints: 10,
   minHints: 1,
-  stop: 70,
+  stop: 65,
   cooldown: 3,
   fields: [],
   levels: [1, 2, 3]
@@ -30,7 +30,7 @@ function startRound(number, key, rules, now, host = String(number), timedAttempt
     hints: [], limit: rules.maxHints, solved: [], hintClosed: false, closed: false
   };
   if (timedAttempts) Object.assign(round, {
-    attempt: 1, phase: 'hint', hintStart: 0, submitted: [], hostPoints: 0, threshold: rules.stop,
+    attempt: 1, phase: 'hint', hintStart: 0, submitted: [], hostPoints: 0, threshold: defaults.stop,
     deadline: now + phaseLength(rules)
   });
   return round;
@@ -87,9 +87,9 @@ function scoreGuess(state, privateRound, rules, team, correct, guess, now) {
   return {correct, points};
 }
 
-function addHint(round, rules, word, score) {
+function addHint(round, word, score) {
   round.hints.push({word, score});
-  round.hintClosed = score >= rules.stop || round.hints.length - (round.hintStart ?? 0) >= round.limit;
+  round.hintClosed = round.hints.some(hint => hint.score >= defaults.stop) || round.hints.length - (round.hintStart ?? 0) >= round.limit;
 }
 
 function closeRound(state, privateRound, rules) {

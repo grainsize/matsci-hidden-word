@@ -9,7 +9,7 @@ const {randomUUID, randomBytes, randomInt, createHash} = require('node:crypto');
 const {teams, roundCount, defaults, fresh, scoreboard, startRound, scoreGuess, addHint, closeRound, startGuessing, recordAttemptGuess, resolveAttempt} = require('./game.cjs');
 const {normalize, concept, seed, candidates, vocabulary, automaticHint} = require('./vocabulary.cjs');
 const {similarity, version} = require('./engine.cjs');
-const guessThreshold = 65;
+const guessThreshold = defaults.stop;
 
 const credentialJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 if (credentialJson) {
@@ -233,7 +233,7 @@ function settingsFrom(input) {
   return {
     stageSeconds, roundSeconds, awards: array(input.awards, 4, 0, 100),
     wrong: number(input.wrong, 0, 100), host: number(input.host, 0, 100),
-    maxHints, minHints: number(input.minHints, 0, maxHints), stop: number(input.stop, 1, 100),
+    maxHints, minHints: number(input.minHints, 0, maxHints), stop: defaults.stop,
     cooldown: number(input.cooldown, 1, 60),
     fields: [...new Set(input.fields.map(value => short(value, 100)))],
     levels: [...new Set(input.levels.map(value => number(value, 1, 3)))].sort()
@@ -691,7 +691,7 @@ async function command(req) {
       else if (!isVirtualHost(req, state, config) && (!isLeader || team !== currentRound.host)) reject('출제 조장만 제출할 수 있습니다.', 'permission-denied');
       if (computed.key !== currentRound.key || computed.attempt !== currentRound.attempt || currentRound.hintClosed || currentRound.hints.length - (currentRound.hintStart ?? 0) >= currentRound.limit
         || currentRound.hints.some(item => concept(item.word, words).key === computed.identity)) reject('힌트를 추가할 수 없습니다.');
-      addHint(currentRound, config.rules, short(p.word), computed.score);
+      addHint(currentRound, short(p.word), computed.score);
       if (currentRound.phase === 'hint' && currentRound.hintClosed) {
         if (currentRound.hints.length >= currentRound.limit &&
             currentRound.hints.every(hint => hint.score < guessThreshold)) {

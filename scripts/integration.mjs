@@ -120,8 +120,9 @@ for (const team of groups) {
 }
 assert.equal(allWords.size,40)
 const settingsDoc = await read(`${publicPath}/private/control`,adminToken)
-let rules = {...doc(settingsDoc).rules, maxHints: 3}
-await admin('settings',{rules})
+await admin('settings',{rules: {...doc(settingsDoc).rules, maxHints: 3, stop: 70}})
+const rules = doc(await read(`${publicPath}/private/control`,adminToken)).rules
+assert.equal(rules.stop, 65)
 await stage(4)
 const canceledRound = (await publicState()).round.key
 await admin('backStage',{stage:4})

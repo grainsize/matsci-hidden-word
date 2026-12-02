@@ -13,7 +13,7 @@ import practiceExamples from '../functions/practice-examples.json'
 const stages = ['대기실', '개인 연습', '모의 게임', '출제 단어 선택', '본게임', '최종 결과']
 const mainRoundCount = 10
 const gameTitle = (state: State) => state.stage === 4 && state.gameMode === 'practice' ? '연습 게임' : stages[state.stage]
-const defaultHintThreshold = 70
+const similarityThreshold = 65
 const teams = Array.from({length: 10}, (_, i) => String(i + 1))
 const teamLabel = (id: string) => `${id}조`
 const optionalMessage = (error: unknown) => error instanceof Error ? error.message : '요청을 완료하지 못했습니다.'
@@ -93,8 +93,8 @@ function Timer({state, now}: {state: State; now: number}) {
     <strong>{state.round?.closed ? '00:00' : `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`}</strong></div>
 }
 
-function Meter({word, score, threshold = defaultHintThreshold}: Hint & {threshold?: number}) {
-  return <div className={`meter ${score >= threshold ? 'high' : ''}`}><div><span>{word}</span><strong>{score.toFixed(1)}%</strong></div>
+function Meter({word, score}: Hint) {
+  return <div className={`meter ${score >= similarityThreshold ? 'high' : ''}`}><div><span>{word}</span><strong>{score.toFixed(1)}%</strong></div>
     <div className="track" role="meter" aria-label={word} aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}>
       <span style={{width: `${score}%`}} /></div></div>
 }
@@ -118,10 +118,10 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
           {r.number > 0 && <span className="tag">정답 {4 - (r.attempt ?? 1)}점</span>}</div>
         <ol className="phase-steps" aria-label="추리 차수">{[1,2,3].map(attempt=>
           <li key={attempt} aria-current={attempt === r.attempt ? 'step' : undefined}>{attempt}차</li>)}</ol>
-        <p>{r.phase === 'hint' ? `유사도 ${r.threshold ?? 85}% 이상, 제한 시간 종료 또는 힌트 한도 도달 시 추리 시작` : '각 조는 한 번 제출할 수 있습니다.'}</p>
+        <p>{r.phase === 'hint' ? `유사도 ${similarityThreshold}% 이상, 제한 시간 종료 또는 힌트 한도 도달 시 추리 시작` : '각 조는 한 번 제출할 수 있습니다.'}</p>
       </div>}
       <div className="between"><h3>공개 힌트</h3><span className="tag">{r.hints.length - (r.hintStart ?? 0)} / {r.limit}</span></div>
-      {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry} threshold={r.threshold ?? 85}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
+      {r.hints.length ? r.hints.map((entry, index) => <Meter key={index} {...entry}/>) : <p className="muted">아직 공개된 힌트가 없습니다.</p>}
       {r.automaticHint && <div className="phase-panel" role="status"><strong>자동 힌트</strong><p>{r.automaticHint}</p></div>}
       {r.hintClosed && !r.closed && <p className="muted">힌트 제출이 끝났습니다. 조장 기기 한 대로 이번 차수의 답을 제출하세요.</p>}
       {r.solved.length > 0 && <p className="status-callout" role="status">제출한 답 중에 정답이 있습니다. · {r.solved.length}개 조 정답</p>}
@@ -148,7 +148,7 @@ function SimilarityGuide() {
       <li><strong>같은 개념 · 100%</strong><span>띄어쓰기와 대소문자 차이를 정리하고 용어집의 한글명, 영어명, 약어, 음역을 비교합니다. 예를 들어 적층결함과 stacking fault, 스태킹폴트는 같은 개념입니다. 정답과 같은 개념은 힌트로 제출할 수 없습니다.</span></li>
       <li><strong>상위 범주와 측정량</strong><span>등록된 상위 범주는 한 단계 위 79%, 두 단계 위 68%, 세 단계 위 60%입니다. 예를 들어 적층결함의 바로 위 범주는 면결함이고, 그 위는 결함입니다. 등록 개념에 율·률·속도·계수·지수를 붙인 측정 용어는 보통 90%입니다. 실전 출제 후보 전 분야에서 검토한 공정·조직·물성·측정 관계에는 78%를 적용하고, 더 구체적인 관계는 별도의 점수를 적용합니다.</span></li>
       <li><strong>뜻과 관계 비교</strong><span>그 밖에는 언어 모델이 용어명과 사전 정의, 등록된 관련어를 읽고 두 표현을 숫자 벡터로 바꿉니다. 벡터의 방향이 가까울수록 모델 점수가 높아집니다. 직접 관련어로 등록된 쌍은 86~95%, 같은 개념군은 58~95% 범위로 보정합니다. 해당 관계가 확인되지 않은 단어쌍의 모델 점수는 최대 84.9%입니다.</span></li>
-      <li><strong>게임 진행</strong><span>기본 기준 {defaultHintThreshold}% 이상이면 추리가 바로 열립니다. 제한 시간이 끝나거나 힌트 제출 한도에 도달해도 추리가 열립니다. 실전 답안은 출제 정답과 유사도가 65% 이상이면 인정됩니다. 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다. 맞힌 조가 있을 때 라운드 종료 후 정답이 공개됩니다.</span></li>
+      <li><strong>게임 진행</strong><span>힌트 유사도가 {similarityThreshold}% 이상이면 추리가 바로 열립니다. 제한 시간이 끝나거나 힌트 제출 한도에 도달해도 추리가 열립니다. 실전 답안은 출제 정답과 유사도가 {similarityThreshold}% 이상이면 인정됩니다. 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다. 맞힌 조가 있을 때 라운드 종료 후 정답이 공개됩니다.</span></li>
     </ol>
   </details>
 }
@@ -158,7 +158,7 @@ function RulesGuide({expanded = false}: {expanded?: boolean}) {
     <summary>게임 방법</summary>
     <ol className="guide-steps">
       <li><strong>유사도 읽기</strong><span>정답과 비교 단어가 뜻이나 개념에서 가까울수록 점수가 높습니다. 같은 개념의 한영 용어나 약어는 100%입니다.</span></li>
-      <li><strong>출제하기</strong><span>연습 게임은 1조부터 10조까지 한 문제씩 출제합니다. 본게임은 조 순서를 무작위로 정하고 전 조가 한 문제씩 출제합니다. 각 조는 후보 4개 중 본게임 정답을 확정합니다. 연습 게임에는 남은 후보에서 다른 단어가 배정됩니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. 기본 기준인 {defaultHintThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 한도까지 모두 65% 미만이면 자동 힌트가 공개됩니다. 힌트 한도에 도달하거나 시간이 끝나면 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다. 힌트 제시와 각 추리 차수의 기본 시간은 각각 2분입니다.</span></li>
+      <li><strong>출제하기</strong><span>연습 게임은 1조부터 10조까지 한 문제씩 출제합니다. 본게임은 조 순서를 무작위로 정하고 전 조가 한 문제씩 출제합니다. 각 조는 후보 4개 중 본게임 정답을 확정합니다. 연습 게임에는 남은 후보에서 다른 단어가 배정됩니다. 출제 차례에는 조장이 팀에서 고른 힌트를 공개합니다. {similarityThreshold}% 이상에 도달하면 바로 추리로 넘어갑니다. 힌트 한도까지 모두 {similarityThreshold}% 미만이면 자동 힌트가 공개됩니다. 힌트 한도에 도달하거나 시간이 끝나면 추리를 시작합니다. 이후 다른 조는 공개된 힌트로 최대 세 번 추리합니다. 힌트 제시와 각 추리 차수의 기본 시간은 각각 2분입니다.</span></li>
       <li><strong>사전을 찾아 조장에게 공유하기</strong><span>공개 힌트를 읽고 게임 안 재료용어사전에서 후보를 찾아 말로 공유하세요. 조원 기기는 사전 열람에 쓰고, 힌트와 답은 조장 기기 한 대에서만 제출합니다. 외부 검색과 유사도 도구는 사용하지 않습니다.</span></li>
       <li><strong>배점 확인하기</strong><span>정답을 맞힌 각 조는 1차 3점, 2차 2점, 3차 1점을 받습니다. 오답은 0점입니다. 아무도 못 맞히면 유효한 힌트를 낸 출제 조에 1차 1점, 2차 2점, 3차 3점이 누적됩니다. 정답이 나오거나 3차가 끝나면 다음 조가 출제합니다.</span></li>
     </ol>
@@ -511,14 +511,14 @@ function Settings({rules, action, legacy}: {rules: Rules; action: Action; legacy
   useEffect(()=>{setEdit(rules); setFields(rules.fields.join(', '))},[rules])
   const controls = [
     ['roundSeconds','라운드 전체 시간(초)'], ['maxHints','라운드당 최대 힌트 수'],
-    ['minHints','출제 조 득점에 필요한 최소 힌트 수'], ['stop','힌트 종료 유사도(%)'],
+    ['minHints','출제 조 득점에 필요한 최소 힌트 수'],
     ['wrong','오답 감점'], ['host','출제 조 점수'], ['cooldown','정답 제출 대기(초)']
   ] as const
-  const visibleControls = legacy ? controls : controls.slice(0, 4)
+  const visibleControls = legacy ? controls : controls.slice(0, 3)
   return <details><summary>시간 · 배점 · 출제 범위</summary>
     <form className="formgrid" onSubmit={e=>{e.preventDefault(); void action.run('settings',{rules: {...edit,fields: fields.split(',').map(f=>f.trim()).filter(Boolean)}})}}>
       {stages.map((stage,i)=>i===2 ? null : i===4 ? <p key={stage} className="muted">연습 게임과 본게임 각각 최대 {edit.roundSeconds * mainRoundCount}초</p> : <label key={stage}>{stage} 시간(초)<input type="number" min="10" max="7200" required value={edit.stageSeconds[i]} onChange={e=>setEdit({...edit,stageSeconds:edit.stageSeconds.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
-      <p className="muted">힌트 제시와 각 추리 차수에 각각 {Math.ceil(edit.roundSeconds / 4)}초를 줍니다.</p>
+      <p className="muted">힌트 제시와 각 추리 차수에 각각 {Math.ceil(edit.roundSeconds / 4)}초를 줍니다. 힌트와 답안의 통과 기준은 {similarityThreshold}%입니다.</p>
       {visibleControls.map(([key,label])=><label key={key}>{label}<input type="number" min="0" required value={edit[key]} onChange={e=>setEdit({...edit,[key]:+e.target.value})}/></label>)}
       {legacy && edit.awards.map((points,i)=><label key={i}>{i === 3 ? '4위 이후' : `${i+1}위`} 점수<input type="number" min="0" max="100" required value={points} onChange={e=>setEdit({...edit,awards:edit.awards.map((v,j)=>j===i?+e.target.value:v)})}/></label>)}
       <label className="wide">포함할 분야, 쉼표로 구분<input placeholder="비워두면 전체 분야" value={fields} onChange={e=>setFields(e.target.value)}/></label>
