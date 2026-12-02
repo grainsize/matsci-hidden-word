@@ -155,9 +155,9 @@ export function BrowserClass() {
     const players: Score[] = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
       id: entry.id, name: entry.data().name as string, points: 0
     })) : room.scores
-    if (!players.length) throw Error('학생이 입장하면 시작할 수 있습니다.')
-    if (players.length > 100) throw Error('한 수업의 최대 참가 인원은 100명입니다.')
-    const scores = room.phase === 'lobby' && players.length === 1 ? [...players, ...virtualPlayers] : players
+    const scores = room.phase === 'lobby' ? [...players, ...room.scores.filter(player => player.virtual)] : players
+    if (!scores.length) throw Error('학생을 기다리거나 가상 플레이어를 추가해 주세요.')
+    if (scores.length > 100) throw Error('가상 플레이어를 포함해 최대 100명까지 참가할 수 있습니다.')
     await update({...resetRound, scores, round: room.round + 1, phase: 'hint', deadline: Date.now() + phaseMs},
       {word: word.trim(), results: []})
     setWord('')
@@ -228,6 +228,8 @@ export function BrowserClass() {
 
   if (!room) return <main className="app stack"><p role="status">{error || '수업에 연결하는 중입니다.'}</p></main>
 
+  const virtualCount = room.scores.filter(player => player.virtual).length
+
   return <main className={watch ? 'app projector stack' : 'app stack'}>
     <h1>MATSCI HIDDEN WORD</h1>
     {mode === 'host' && uid && !host && <p role="alert">이 수업을 연 브라우저에서 진행할 수 있습니다.</p>}
@@ -235,7 +237,9 @@ export function BrowserClass() {
       <h2>학생 입장{host && ` · ${roster.length}명`}</h2>
       {qr && <img src={qr} width={320} height={320} alt="학생 입장 QR"/>}
       <a href={href(id)}>학생 입장 주소</a>
-      {host && roster.length === 1 && <p>지금 시작하면 가상 플레이어 5명이 함께합니다.</p>}
+      {host && (virtualCount ? <p role="status">가상 플레이어 {virtualCount}명 참가 중</p> :
+        <button type="button" disabled={busy || roster.length > 100 - virtualPlayers.length}
+          onClick={() => void act(() => update({scores: virtualPlayers}))}>가상 플레이어 5명 추가하기</button>)}
       <p>{roster.map(entry => entry.name).join(' · ')}</p>
     </section>}
     {!host && !watch && !player && mode !== 'host' && room.phase === 'lobby' && <section className="panel">
@@ -251,7 +255,7 @@ export function BrowserClass() {
       <form className="row" onSubmit={submit(startRound)}>
         <label>정답 단어<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
         <button type="button" onClick={candidate}>후보 추천</button>
-        <button className="primary" disabled={busy || !word.trim() || room.phase === 'lobby' && !roster.length}>
+        <button className="primary" disabled={busy || !word.trim() || room.phase === 'lobby' && !roster.length && !virtualCount}>
           {room.phase === 'lobby' ? '게임 시작하기' : '다음 문제 시작'}
         </button>
       </form>

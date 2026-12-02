@@ -10,4 +10,4 @@ node -e 'const fs = require("node:fs"); const {hosting} = require("./firebase.js
 
 npx -y firebase-tools@latest deploy --only hosting --project scikey-words --config "$deployment_dir/firebase.json"
 curl --fail --silent --show-error --retry 3 --max-time 15 https://scikey-words.web.app/ >/dev/null
-printf '%s\n' '공용 전광판 https://scikey-words.web.app/'
+printf '%s\n' '수업 게임 https://scikey-words.web.app/'
