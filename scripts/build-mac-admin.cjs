@@ -11,5 +11,6 @@ for (const envName of settings) {
   if (!value) throw Error('Missing Firebase web setting: ' + envName);
   config[envName] = value;
 }
-const result = spawnSync('npm', ['run', 'build'], {env: {...process.env, ...config}, stdio: 'inherit'});
+const buildArgs = publicBuild ? process.argv.slice(3) : [];
+const result = spawnSync('npm', ['run', 'build', ...(buildArgs.length ? ['--', ...buildArgs] : [])], {env: {...process.env, ...config}, stdio: 'inherit'});
 process.exit(result.status ?? 1);

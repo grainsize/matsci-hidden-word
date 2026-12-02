@@ -739,7 +739,8 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   </div><aside className="stack">
     <Panel title="공용 전광판">
       <a className="button" href={emulated ? href('watch', id) : publicProjectorUrl(id)}
-        target="_blank" rel="noreferrer">공용 전광판 열기</a>
+        target="_blank" rel="noreferrer">공용 전광판 바로 열기</a>
+      <a className="button" href="https://scikey-words.web.app/" target="_blank" rel="noreferrer">고정 전광판 주소 열기</a>
       <p>공용 컴퓨터에서 이 주소를 열면 맥에서 연 수업을 볼 수 있습니다.</p>
       <Notice message={projectorError}/>
     </Panel>
