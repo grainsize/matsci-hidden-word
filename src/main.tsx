@@ -40,8 +40,9 @@ function useRoute() {
     return () => removeEventListener('hashchange', receive)
   }, [])
   const [path, query] = hash.slice(2).split('?')
-  const requested = new URLSearchParams(query).get('s') || ''
-  return { mode: path || '', id: /^[a-zA-Z0-9_-]{1,64}$/.test(requested) ? requested : '' }
+  const watch = new URLSearchParams(location.search).get('watch')
+  const requested = watch ?? (new URLSearchParams(query).get('s') || '')
+  return { mode: watch !== null ? 'watch' : path || '', id: /^[a-zA-Z0-9_-]{1,64}$/.test(requested) ? requested : '' }
 }
 
 function useDoc<T>(path: string) {
@@ -380,7 +381,7 @@ const macAdminOrigin = 'http://127.0.0.1:8788'
 const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === macAdminOrigin
 const projectorHref = (id: string) => macAdmin || emulated ? href('display', id) : macAdminOrigin + '/' + href('display', id)
 const publicGameUrl = 'https://grainsize.github.io/matsci-hidden-word/'
-const publicProjectorUrl = 'https://scikey-words.web.app/'
+const publicProjectorUrl = (id: string) => `${publicGameUrl}?watch=${encodeURIComponent(id)}`
 const firebaseProjector = location.hostname === 'scikey-words.web.app' || location.hostname === 'scikey-words.firebaseapp.com'
 
 function AdminAuth({user}: {user: User | null}) {
@@ -737,7 +738,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
     })}</div></Panel>
   </div><aside className="stack">
     <Panel title="공용 전광판">
-      <a className="button" href={emulated ? href('watch', id) : publicProjectorUrl}
+      <a className="button" href={emulated ? href('watch', id) : publicProjectorUrl(id)}
         target="_blank" rel="noreferrer">공용 전광판 열기</a>
       <p>공용 컴퓨터에서 이 주소를 열면 맥에서 연 수업을 볼 수 있습니다.</p>
       <Notice message={projectorError}/>
@@ -849,7 +850,10 @@ function App() {
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
   else if (publicDisplay) content = state.stage === 5 ? <Result state={state}/> : <>
-    {state.stage < 3 && <ProjectedStudentEntry id={id} key={id}/>}
+    <details open={state.stage < 3}>
+      <summary>학생 입장 QR</summary>
+      <ProjectedStudentEntry id={id} key={id}/>
+    </details>
     <Arena state={state} now={now} answer={round?.publicAnswer}/>
     {state.stage === 4 && round && <SubmissionOverview round={round} participants={state.participatingTeams}/>}
   </>
