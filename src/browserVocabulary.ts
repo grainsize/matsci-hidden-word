@@ -65,13 +65,41 @@ const vectors = new Map(vectorData.map(([name, encoded]) => {
   return [canonical(name), {data, magnitude}] as const
 }))
 
+type SemanticVector = {data: Int8Array | Float32Array; magnitude: number}
+
+function compareVectors(left: SemanticVector, right: SemanticVector) {
+  let dot = 0
+  for (let index = 0; index < left.data.length; index++) dot += left.data[index] * right.data[index]
+  const cosine = dot / (left.magnitude * right.magnitude)
+  return Math.round(Math.max(0, Math.min(64, (cosine - 0.72) / 0.22 * 64)) * 10) / 10
+}
+
 function semanticScore(a: string, b: string) {
   const left = vectors.get(a)
   const right = vectors.get(b)
-  if (!left || !right) return 0
-  const dot = left.data.reduce((sum, value, index) => sum + value * right.data[index], 0)
-  const cosine = dot / (left.magnitude * right.magnitude)
-  return Math.round(Math.max(0, Math.min(64, (cosine - 0.72) / 0.22 * 64)) * 10) / 10
+  return left && right ? compareVectors(left, right) : 0
+}
+
+const inputVectors = new Map<string, Promise<SemanticVector>>()
+
+async function getInputVector(text: string): Promise<SemanticVector> {
+  const stored = vectors.get(canonical(text))
+  if (stored) return stored
+  const input = text.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
+  const existing = inputVectors.get(input)
+  if (existing) return existing
+  const pending = import('./browserSemanticModel').then(async ({embedText}) => {
+    const data = await embedText(input)
+    const magnitude = Math.sqrt(data.reduce((sum, value) => sum + value ** 2, 0))
+    if (data.length !== 384 || !Number.isFinite(magnitude) || !magnitude) throw Error('모델 벡터 오류')
+    return {data, magnitude}
+  }).catch(error => {
+    inputVectors.delete(input)
+    throw error
+  })
+  if (inputVectors.size >= 128) inputVectors.delete(inputVectors.keys().next().value!)
+  inputVectors.set(input, pending)
+  return pending
 }
 
 function descriptionScore(left: string, right: string) {
@@ -115,6 +143,26 @@ export function browserRelatedClues(answer: string) {
 export function browserHintSimilarity(answer: string, clue: string) {
   const score = browserSimilarity(answer, clue)
   return hintRelations.get(canonical(answer))?.has(canonical(clue)) ? Math.max(72, score) : score
+}
+
+export async function evaluateBrowserHint(answer: string, clue: string) {
+  const score = browserHintSimilarity(answer, clue)
+  if (score >= 65 || (vectors.has(canonical(answer)) && vectors.has(canonical(clue)))) return score
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const [left, right] = await Promise.race([
+      Promise.all([getInputVector(answer), getInputVector(clue)]),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('모델 응답 시간 초과')), 45000)
+      })
+    ])
+    return Math.max(score, compareVectors(left, right))
+  } catch {
+    throw Error('새 단어의 유사도를 계산할 모델을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.')
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export function browserAutomaticHint(answer: string) {

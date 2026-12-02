@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 deployment_dir=$(mktemp -d)
 trap 'rm -rf "$deployment_dir"' EXIT
 
+npm ci --ignore-scripts
 node scripts/build-mac-admin.cjs --public --outDir "$deployment_dir/public"
 node -e 'const fs = require("node:fs"); const {hosting, firestore} = require("./firebase.json"); fs.writeFileSync(process.argv[1], JSON.stringify({firestore, hosting: {...hosting, public: "public"}}))' "$deployment_dir/firebase.json"
 

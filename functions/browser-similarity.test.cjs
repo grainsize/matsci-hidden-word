@@ -34,10 +34,25 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     assert.equal(score('인장시험', '인장') < 100, true);
     assert.equal(score('압축강도', '압축'), 64);
     assert.equal(score('전단강도', '전단'), 64);
-    const dictionary = readFileSync(join(__dirname, 'vocabulary.txt'), 'utf8').split('\n')
-      .filter(line => line && !line.startsWith('#')).map(line => line.split('|')[0]);
+    const rows = readFileSync(join(__dirname, 'vocabulary.txt'), 'utf8').split('\n')
+      .filter(line => line && !line.startsWith('#')).map(line => line.split('|'));
+    const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+    const core = new Map(rows.map(row => [normalize(row[0]), row]));
+    const dictionary = rows.map(row => row[0]);
+    const comparisonTerms = new Set([...dictionary, ...require('./dictionary-supplement.json').map(row => row[0]),
+      ...require('../src/similarity-foundations.json').map(row => row[0])]);
+    assert.equal(answerPool.length, 120);
     const practice = require('./practice-examples.json');
     for (const answer of [...answerPool, ...practice]) {
+      const [name, english, aliases] = core.get(normalize(answer));
+      for (const spelling of [name, english, ...aliases.split(',')].filter(Boolean)) {
+        assert.equal(score(answer, spelling), 100, `${answer} did not recognize ${spelling}`);
+      }
+      for (const term of comparisonTerms) {
+        const similarity = score(answer, term);
+        assert(Number.isFinite(similarity) && similarity >= 0 && similarity <= 100);
+        assert.equal(similarity, score(term, answer), `Asymmetric score for ${answer} / ${term}`);
+      }
       const mapped = clues(answer);
       assert(mapped.length >= 5, `Only ${mapped.length} mapped clues for ${answer}`);
       assert.equal(new Set(mapped.map(clue => clue.word)).size, mapped.length);

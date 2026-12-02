@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
 import { collection, doc, getDocs, getDoc, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary } from './Dictionary'
 import { auth, db } from './firebase'
-import { answerPool, browserAutomaticHint, browserBotHint, browserHintSimilarity, browserRelatedClues, browserSimilarity } from './browserVocabulary'
+import { answerPool, browserAutomaticHint, browserBotHint, browserRelatedClues, browserSimilarity, evaluateBrowserHint } from './browserVocabulary'
 
 const threshold = 65
 const invalidHintMessage = '정답과 같은 단어나 이미 사용한 힌트는 제출할 수 없습니다.'
@@ -91,7 +91,7 @@ function BrowserGameGuide() {
       <ol className="guide-steps">
         <li><strong>같은 개념은 100%</strong><span>띄어쓰기와 대소문자를 정리하고, 등록된 한글명·영어명·약어·음역을 같은 개념으로 처리합니다. 예를 들어 적층결함, stacking fault, 스태킹폴트는 100%입니다.</span></li>
         <li><strong>등록된 재료과학 관계</strong><span>상위 범주 한 단계는 79%, 두 단계는 68%, 세 단계는 60%입니다. 등록된 직접 관련어는 86%, 별도로 연결한 공정·조직·물성 관계는 78%입니다. 검토한 개별 단어쌍에는 별도 점수를 적용합니다. 예를 들어 시효와 석출은 86%입니다.</span></li>
-        <li><strong>간접 관련성과 0%</strong><span>같은 개념군은 최소 58%, 공통 관련어를 가진 쌍은 최소 48%입니다. 사전 용어는 다국어 AI 모델로 용어명과 정의를 비교합니다. 모델 점수만으로는 최대 64%이며, 검토한 재료과학 관계는 65% 기준을 넘을 수 있습니다. 일부 구조·공정·물성 용어는 힌트로 통과할 수 있어도 답안으로는 별도 판정합니다. 사전 밖 표현은 정의에 등장하는지도 확인합니다. 기본 유사도는 입력 순서를 바꿔도 같습니다. 관련어 맵은 기준 단어에 맞춰 힌트를 보여줍니다.</span></li>
+        <li><strong>간접 관련성과 0%</strong><span>같은 개념군은 최소 58%, 공통 관련어를 가진 쌍은 최소 48%입니다. 사전 용어는 다국어 AI 모델로 용어명과 정의를 비교합니다. 모델 점수만으로는 최대 64%이며, 검토한 재료과학 관계는 65% 기준을 넘을 수 있습니다. 일부 구조·공정·물성 용어는 힌트로 통과할 수 있어도 답안으로는 별도 판정합니다. 사전 밖 표현도 브라우저에서 모델로 비교합니다. 처음에는 모델을 불러오는 데 시간이 걸릴 수 있습니다. 기본 유사도는 입력 순서를 바꿔도 같습니다. 관련어 맵은 기준 단어에 맞춰 힌트를 보여줍니다.</span></li>
         <li><strong>게임 적용</strong><span>힌트가 {threshold}% 이상이면 추리가 바로 열립니다. 10개까지 기준에 못 미치면 자동 힌트가 나옵니다. 답안은 동일 개념으로 판정되는 100%일 때만 인정되며, 정답과 같은 단어는 힌트로, 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다.</span></li>
       </ol>
     </details>
@@ -118,8 +118,18 @@ function BrowserPractice({onBack}: {onBack: () => void}) {
   const [base, setBase] = useState(practiceExamples[0])
   const [input, setInput] = useState('')
   const [result, setResult] = useState('')
-  const compare = (word: string) => {
-    if (word.trim()) setResult(`${base} · ${word.trim()} · 힌트 점수 ${browserHintSimilarity(base, word.trim()).toFixed(1)}%`)
+  const comparison = useRef(0)
+  async function compare(word: string) {
+    const input = word.trim()
+    if (!input) return
+    const request = ++comparison.current
+    setResult('유사도 계산 중…')
+    try {
+      const score = await evaluateBrowserHint(base, input)
+      if (request === comparison.current) setResult(`${base} · ${input} · 힌트 점수 ${score.toFixed(1)}%`)
+    } catch (error) {
+      if (request === comparison.current) setResult(errorText(error))
+    }
   }
   return <section className="panel stack">
     <h2>개인 연습</h2>
@@ -128,12 +138,12 @@ function BrowserPractice({onBack}: {onBack: () => void}) {
     <div className="choices" role="group" aria-label="기준 단어">
       {practiceExamples.map(example => <button type="button" key={example} aria-pressed={base === example}
         className={base === example ? 'primary' : undefined}
-        onClick={() => { setBase(example); setInput(''); setResult('') }}>{example}</button>)}
+        onClick={() => { comparison.current++; setBase(example); setInput(''); setResult('') }}>{example}</button>)}
     </div>
     <RelatedClues answer={base} initiallyOpen onSelect={word => { setInput(word); compare(word) }}/>
     <form className="row" onSubmit={event => { event.preventDefault(); compare(input) }}>
       <label>비교 단어<input required maxLength={80} value={input}
-        onChange={event => { setInput(event.target.value); setResult('') }}/></label>
+        onChange={event => { comparison.current++; setInput(event.target.value); setResult('') }}/></label>
       <button disabled={!input.trim()}>유사도 확인</button>
     </form>
     {result && <p role="status">{result}</p>}
@@ -290,9 +300,10 @@ export function BrowserClass() {
   async function hint() {
     if (!room || !secret || now >= room.deadline) return
     const guess = word.trim()
-    const score = browserHintSimilarity(secret, guess)
-    if (score === 100 || room.hints.some(entry => browserSimilarity(entry.word, guess) === 100))
+    if (browserSimilarity(secret, guess) === 100 || room.hints.some(entry => browserSimilarity(entry.word, guess) === 100))
       throw Error(invalidHintMessage)
+    const score = await evaluateBrowserHint(secret, guess)
+    if (Date.now() >= room.deadline) throw Error('힌트 제출 시간이 끝났습니다.')
     const hints = [...room.hints, {word: guess, score}]
     if (score >= threshold || hints.length === 10) await openGuess(hints, score < threshold ? browserAutomaticHint(secret) : '')
     else await update({hints})
@@ -424,17 +435,17 @@ export function BrowserClass() {
       {(isAuthor || host && !author) && room.phase === 'hint' && <form className="stack" onSubmit={submit(hint)}>
         {isAuthor && <p>내 출제 단어 · <strong>{secret}</strong></p>}
         <div className="row">
-          <label>공개할 힌트<input required maxLength={80} value={word} aria-describedby="hint-restriction"
+          <label>공개할 힌트<input disabled={busy} required maxLength={80} value={word} aria-describedby="hint-restriction"
             onChange={event => {
               setWord(event.target.value)
               if (error === invalidHintMessage) setError('')
             }}/></label>
-          <button className="primary" disabled={busy || !seconds || !word.trim()}>힌트 제출</button>
+          <button className="primary" disabled={busy || !seconds || !word.trim()}>{busy ? '유사도 계산 중…' : '힌트 제출'}</button>
         </div>
         <p id="hint-restriction" role={error === invalidHintMessage ? 'alert' : undefined}
           className={error === invalidHintMessage ? 'notice' : 'muted'}>{invalidHintMessage}</p>
         {isAuthor && secret && <RelatedClues answer={secret} used={room.hints}
-          onSelect={clue => { setWord(clue); if (error === invalidHintMessage) setError('') }}/>}
+          onSelect={clue => { if (!busy) { setWord(clue); if (error === invalidHintMessage) setError('') } }}/>}
       </form>}
       {host && room.phase === 'hint' && !seconds &&
         <button disabled={busy} onClick={() => void act(() => openGuess())}>추리 시작</button>}
