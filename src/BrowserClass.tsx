@@ -8,7 +8,7 @@ import { answerPool, browserAutomaticHint, browserSimilarity } from './browserVo
 const threshold = 65
 const phaseMs = 120000
 type Player = { id: string; name: string }
-type Score = Player & { points: number }
+type Score = Player & { points: number; virtual?: boolean }
 type Hint = { word: string; score: number }
 type Result = { name: string; word: string; correct: boolean }
 type Room = {
@@ -24,6 +24,23 @@ type Room = {
   results: Result[]
   published: boolean
 }
+const virtualPlayers: Score[] = Array.from({length: 5}, (_, index) => ({
+  id: `virtual-${index + 1}`, name: `가상 플레이어 ${index + 1}`, points: 0, virtual: true
+}))
+
+function virtualAnswers(room: Room, answer: string) {
+  const options = answerPool.filter(word =>
+    browserSimilarity(answer, word) < threshold &&
+    !room.hints.some(hint => browserSimilarity(hint.word, word) === 100))
+    .map(word => ({word, relevance: Math.max(0, ...room.hints.map(hint => browserSimilarity(hint.word, word)))}))
+    .sort((a, b) => b.relevance - a.relevance)
+  return room.scores.filter(score => score.virtual).map((score, index) => ({
+    id: score.id,
+    word: room.attempt === 3 && index === (room.round - 1) % virtualPlayers.length
+      ? answer : options[(index + (room.attempt - 1) * virtualPlayers.length) % options.length]?.word ?? '우산'
+  }))
+}
+
 const resetRound = {attempt: 1, deadline: 0, hints: [], automaticHint: '', answer: '', results: [], published: false}
 const roomPath = (id: string) => doc(db, 'browserRooms', id)
 const secretPath = (id: string) => doc(db, 'browserRooms', id, 'private', 'answer')
@@ -58,7 +75,9 @@ export function BrowserClass() {
   const host = mode === 'host' && !!uid && room?.owner === uid
   const watch = mode === 'watch'
   const currentAttempt = room && attemptId(room)
-  const participantIds = room?.scores.map(score => score.id).join(',') ?? ''
+  const realPlayers = room?.scores.filter(score => !score.virtual) ?? []
+  const participantIds = realPlayers.map(score => score.id).join(',')
+  const virtualCount = (room?.scores.length ?? 0) - realPlayers.length
 
   useEffect(() => onAuthStateChanged(auth, user => setUid(user?.uid ?? '')), [])
   useEffect(() => {
@@ -133,12 +152,13 @@ export function BrowserClass() {
   }
   async function startRound() {
     if (!room || !word.trim()) return
-    const players = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
+    const players: Score[] = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
       id: entry.id, name: entry.data().name as string, points: 0
     })) : room.scores
     if (!players.length) throw Error('학생이 입장하면 시작할 수 있습니다.')
     if (players.length > 100) throw Error('한 수업의 최대 참가 인원은 100명입니다.')
-    await update({...resetRound, scores: players, round: room.round + 1, phase: 'hint', deadline: Date.now() + phaseMs},
+    const scores = room.phase === 'lobby' && players.length === 1 ? [...players, ...virtualPlayers] : players
+    await update({...resetRound, scores, round: room.round + 1, phase: 'hint', deadline: Date.now() + phaseMs},
       {word: word.trim(), results: []})
     setWord('')
   }
@@ -166,16 +186,16 @@ export function BrowserClass() {
   async function closeAttempt() {
     if (!room || !currentAttempt) return
     const people = new Map(room.scores.map(score => [score.id, score.name]))
-    const docs = (await getDocs(answersPath(id, currentAttempt))).docs.filter(entry => people.has(entry.id))
-    if (docs.length < room.scores.length && Date.now() < room.deadline) throw Error('전체 답안 제출 또는 제한 시간 종료를 기다려 주세요.')
+    const docs = (await getDocs(answersPath(id, currentAttempt))).docs.filter(entry => realPlayers.some(player => player.id === entry.id))
+    if (docs.length < realPlayers.length && Date.now() < room.deadline) throw Error('전체 답안 제출 또는 제한 시간 종료를 기다려 주세요.')
     const answer = (await getDoc(secretPath(id))).data()?.word
     if (!answer) throw Error('출제 정답을 불러오지 못했습니다.')
     const correctIds = new Set<string>()
-    const results = docs.map(entry => {
-      const value = entry.data().word as string
-      const correct = browserSimilarity(answer, value) >= threshold
+    const submittedWords = docs.map(entry => ({id: entry.id, word: entry.data().word as string}))
+    const results = [...submittedWords, ...virtualAnswers(room, answer)].map(entry => {
+      const correct = browserSimilarity(answer, entry.word) >= threshold
       if (correct) correctIds.add(entry.id)
-      return {name: people.get(entry.id)!, word: value, correct}
+      return {name: people.get(entry.id)!, word: entry.word, correct}
     })
     const solved = correctIds.size > 0
     await update({
@@ -215,7 +235,7 @@ export function BrowserClass() {
       <h2>학생 입장{host && ` · ${roster.length}명`}</h2>
       {qr && <img src={qr} width={320} height={320} alt="학생 입장 QR"/>}
       <a href={href(id)}>학생 입장 주소</a>
-      {host && <a href={href(id, 'watch')} target="_blank" rel="noreferrer">공용 전광판 열기</a>}
+      {host && roster.length === 1 && <p>지금 시작하면 가상 플레이어 5명이 함께합니다.</p>}
       <p>{roster.map(entry => entry.name).join(' · ')}</p>
     </section>}
     {!host && !watch && !player && mode !== 'host' && room.phase === 'lobby' && <section className="panel">
@@ -254,8 +274,8 @@ export function BrowserClass() {
       </form>}
       {room.phase === 'guess' && submitted && !host && <p role="status">답안을 제출했습니다.</p>}
       {host && room.phase === 'guess' && <>
-        <p>답안 {received} / {room.scores.length}명</p>
-        <button className="primary" disabled={busy || seconds > 0 && received < room.scores.length} onClick={() => void act(closeAttempt)}>이번 차수 마감</button>
+        <p>학생 답안 {received} / {realPlayers.length}명{virtualCount > 0 && ` · 가상 플레이어 ${virtualCount}명`}</p>
+        <button className="primary" disabled={busy || seconds > 0 && received < realPlayers.length} onClick={() => void act(closeAttempt)}>이번 차수 마감</button>
       </>}
       {host && (room.phase === 'review' || room.phase === 'closed') && !room.published && <button disabled={busy}
         onClick={() => void act(publishAnswers)}>답안 보기</button>}
