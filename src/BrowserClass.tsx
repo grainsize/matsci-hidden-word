@@ -8,6 +8,7 @@ import { auth, db } from './firebase'
 import { answerPool, browserAutomaticHint, browserBotHint, browserSimilarity } from './browserVocabulary'
 
 const threshold = 65
+const invalidHintMessage = '정답과 같은 단어나 이미 사용한 힌트는 제출할 수 없습니다.'
 const phaseMs = 120000
 type Player = { id: string; name: string }
 type Score = Player & { points: number; virtual?: boolean }
@@ -272,7 +273,7 @@ export function BrowserClass() {
     const guess = word.trim()
     const score = browserSimilarity(secret, guess)
     if (score === 100 || room.hints.some(entry => browserSimilarity(entry.word, guess) === 100))
-      throw Error('정답과 같은 단어나 이미 사용한 힌트는 제출할 수 없습니다.')
+      throw Error(invalidHintMessage)
     const hints = [...room.hints, {word: guess, score}]
     if (score >= threshold || hints.length === 10) await openGuess(hints, score < threshold ? browserAutomaticHint(secret) : '')
     else await update({hints})
@@ -401,11 +402,18 @@ export function BrowserClass() {
       {room.hints.map(entry => <p key={entry.word}>{entry.word} · {entry.score}%</p>)}
       {room.automaticHint && <p>자동 힌트 · {room.automaticHint}</p>}
       {room.phase === 'hint' && room.hints.length > 0 && <p role="status">힌트가 65%에 미달했습니다. 다른 힌트를 제출해 주세요.</p>}
-      {(isAuthor || host && !author) && room.phase === 'hint' && <form className="row" onSubmit={submit(hint)}>
+      {(isAuthor || host && !author) && room.phase === 'hint' && <form className="stack" onSubmit={submit(hint)}>
         {isAuthor && <p>내 출제 단어 · <strong>{secret}</strong></p>}
-        <label>공개할 힌트<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
-        <button className="primary" disabled={busy || !seconds || !word.trim()}>힌트 제출</button>
-
+        <div className="row">
+          <label>공개할 힌트<input required maxLength={80} value={word} aria-describedby="hint-restriction"
+            onChange={event => {
+              setWord(event.target.value)
+              if (error === invalidHintMessage) setError('')
+            }}/></label>
+          <button className="primary" disabled={busy || !seconds || !word.trim()}>힌트 제출</button>
+        </div>
+        <p id="hint-restriction" role={error === invalidHintMessage ? 'alert' : undefined}
+          className={error === invalidHintMessage ? 'notice' : 'muted'}>{invalidHintMessage}</p>
       </form>}
       {host && room.phase === 'hint' && !seconds &&
         <button disabled={busy} onClick={() => void act(() => openGuess())}>추리 시작</button>}
@@ -432,7 +440,7 @@ export function BrowserClass() {
     {room.scores.length > 0 && <section className="panel"><h2>점수</h2>
       <ol>{[...room.scores].sort((a, b) => b.points - a.points).map(score => <li key={score.id}>{score.name} · {score.points}점</li>)}</ol>
     </section>}
-    {error && <p role="alert" className="notice">{error}</p>}
+    {error && error !== invalidHintMessage && <p role="alert" className="notice">{error}</p>}
     {!watch && (room.phase === 'lobby' || !host) && <BrowserGameGuide/>}
     {!watch && !host && !!player && room.phase !== 'lobby' && room.phase !== 'finished' && <Dictionary/>}
   </main>
