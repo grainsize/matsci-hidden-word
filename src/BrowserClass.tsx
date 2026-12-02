@@ -5,7 +5,7 @@ import QRCode from 'qrcode'
 import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary } from './Dictionary'
 import { auth, db } from './firebase'
-import { answerPool, browserAutomaticHint, browserSimilarity } from './browserVocabulary'
+import { answerPool, browserAutomaticHint, browserBotHint, browserSimilarity } from './browserVocabulary'
 
 const threshold = 65
 const phaseMs = 120000
@@ -15,7 +15,8 @@ type Hint = { word: string; score: number }
 type Result = { name: string; word: string; correct: boolean }
 type Room = {
   owner: string
-  phase: 'lobby' | 'hint' | 'guess' | 'review' | 'closed' | 'finished'
+  phase: 'lobby' | 'choose' | 'hint' | 'guess' | 'review' | 'closed' | 'finished'
+  author?: string
   round: number
   attempt: number
   deadline: number
@@ -36,7 +37,7 @@ function virtualAnswers(room: Room, answer: string) {
     !room.hints.some(hint => browserSimilarity(hint.word, word) === 100))
     .map(word => ({word, relevance: Math.max(0, ...room.hints.map(hint => browserSimilarity(hint.word, word)))}))
     .sort((a, b) => b.relevance - a.relevance)
-  const bots = room.scores.filter(score => score.virtual)
+  const bots = room.scores.filter(score => score.virtual && score.id !== room.author)
   return bots.map((score, index) => ({
     id: score.id,
     word: room.attempt === 3 && index === (room.round - 1) % bots.length
@@ -46,7 +47,8 @@ function virtualAnswers(room: Room, answer: string) {
 
 const resetRound = {attempt: 1, deadline: 0, hints: [], automaticHint: '', answer: '', results: [], published: false}
 const roomPath = (id: string) => doc(db, 'browserRooms', id)
-const secretPath = (id: string) => doc(db, 'browserRooms', id, 'private', 'answer')
+const secretPath = (id: string, room: Pick<Room, 'author' | 'round'>) =>
+  doc(db, 'browserRooms', id, 'private', room.author ? `answer-${room.round}` : 'answer')
 const rosterPath = (id: string) => collection(db, 'browserRooms', id, 'players')
 const answersPath = (id: string, attempt: string) => collection(db, 'browserRooms', id, 'attempts', attempt, 'answers')
 const attemptId = (room: Room) => `${room.round}-${room.attempt}`
@@ -69,7 +71,7 @@ function BrowserGameGuide() {
       <summary>게임 방법</summary>
       <ol className="guide-steps">
         <li>진행자 화면의 QR을 스캔하고 이름을 입력해 입장하세요.</li>
-        <li>진행자는 출제 보기 네 개 중 하나를 고르고 힌트를 제출합니다. <strong>정답과 힌트의 유사도가 {threshold}% 이상이면 바로 추리를 시작합니다.</strong> 기준에 미달하면 다른 힌트를 제출하세요. 10개를 제출할 때까지 기준을 충족하지 못하면 자동 힌트가 나오고 추리가 시작됩니다. 제한 시간이 끝나도 추리를 시작할 수 있습니다.</li>
+        <li>차례가 된 참가자는 자기 기기에서 출제 보기 네 개 중 하나를 고르고 힌트를 제출합니다. <strong>정답과 힌트의 유사도가 {threshold}% 이상이면 바로 추리를 시작합니다.</strong> 기준에 미달하면 다른 힌트를 제출하세요. 10개를 제출할 때까지 기준을 충족하지 못하면 자동 힌트가 나오고 추리가 시작됩니다. 제한 시간이 끝나도 추리를 시작할 수 있습니다.</li>
         <li>참가자는 공개 힌트와 재료용어사전을 보고 답안을 냅니다.</li>
         <li>추리는 최대 세 차례입니다. 1차, 2차, 3차에서 맞히면 각각 3점, 2점, 1점을 받습니다.</li>
       </ol>
@@ -123,7 +125,6 @@ export function BrowserClass() {
   const [virtualInput, setVirtualInput] = useState('')
   const [word, setWord] = useState('')
   const [practiceOpen, setPracticeOpen] = useState(false)
-  const [choosing, setChoosing] = useState(false)
   const [candidates, setCandidates] = useState(chooseCandidates)
   const [qr, setQr] = useState('')
   const [secret, setSecret] = useState('')
@@ -132,10 +133,12 @@ export function BrowserClass() {
   const [error, setError] = useState('')
   const host = mode === 'host' && !!uid && room?.owner === uid
   const watch = mode === 'watch'
+  const author = room?.scores.find(score => score.id === room.author)
+  const isAuthor = !watch && !host && !!uid && author?.id === uid
   const currentAttempt = room && attemptId(room)
-  const realPlayers = room?.scores.filter(score => !score.virtual) ?? []
+  const realPlayers = room?.scores.filter(score => !score.virtual && score.id !== room?.author) ?? []
   const participantIds = realPlayers.map(score => score.id).join(',')
-  const virtualCount = (room?.scores.length ?? 0) - realPlayers.length
+  const virtualCount = room?.scores.filter(score => score.virtual).length ?? 0
 
   useEffect(() => onAuthStateChanged(auth, user => setUid(user?.uid ?? '')), [])
   useEffect(() => {
@@ -154,9 +157,19 @@ export function BrowserClass() {
     if (!host) return
     const stopRoster = onSnapshot(rosterPath(id), snap => setRoster(snap.docs.map(entry => ({id: entry.id, name: entry.data().name}))),
       err => setError(errorText(err)))
-    const stopSecret = onSnapshot(secretPath(id), snap => setSecret(snap.data()?.word ?? ''), err => setError(errorText(err)))
-    return () => { stopRoster(); stopSecret() }
+    return stopRoster
   }, [host, id])
+  useEffect(() => {
+    setSecret('')
+    if (!(isAuthor || host && !author) || room?.phase !== 'hint') return
+    return onSnapshot(secretPath(id, room), snap => setSecret(snap.data()?.word ?? ''), err => setError(errorText(err)))
+  }, [id, isAuthor, host, author?.id, room?.phase, room?.round])
+  useEffect(() => {
+    if (room?.phase === 'choose') {
+      setWord('')
+      setCandidates(chooseCandidates())
+    }
+  }, [room?.round, room?.phase])
   useEffect(() => {
     if (id && (host || watch)) void QRCode.toDataURL(href(id), {width: 420, margin: 4}).then(setQr).catch(err => setError(errorText(err)))
   }, [host, watch, id])
@@ -204,8 +217,9 @@ export function BrowserClass() {
       const current = (await tx.get(ref)).data() as Room | undefined
       if (!room || current?.phase !== room.phase || current.round !== room.round || current.attempt !== room.attempt)
         throw Error('게임 단계가 바뀌었습니다. 화면을 확인하세요.')
-      tx.update(ref, typeof patch === 'function' ? patch(current) : patch)
-      if (privatePatch) tx.set(secretPath(id), privatePatch)
+      const changes = typeof patch === 'function' ? patch(current) : patch
+      tx.update(ref, changes)
+      if (privatePatch) tx.set(secretPath(id, {...current, ...changes}), privatePatch)
     })
   }
   async function addVirtualPlayers() {
@@ -218,19 +232,28 @@ export function BrowserClass() {
     setVirtualInput('')
   }
   async function startRound() {
-    if (!room || !word.trim()) return
+    if (!room) return
     const players: Score[] = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
       id: entry.id, name: entry.data().name as string, points: 0
-    })) : room.scores
-    await update(current => {
-      const scores = current.phase === 'lobby' ? [...players, ...current.scores.filter(player => player.virtual)] : current.scores
-      if (!scores.length) throw Error('학생을 기다리거나 가상 플레이어를 추가해 주세요.')
-      if (scores.length > 100) throw Error('가상 플레이어를 포함해 최대 100명까지 참가할 수 있습니다.')
-      return {...resetRound, scores, round: current.round + 1, phase: 'hint', deadline: Date.now() + phaseMs}
-    }, {word: word.trim(), results: []})
+    })).sort((a, b) => a.name.localeCompare(b.name, 'ko')) : room.scores
+    const scores = room.phase === 'lobby' ? [...players, ...room.scores.filter(player => player.virtual)] : players
+    if (scores.length < 2 || scores.length > 100) throw Error('참가자가 2명 이상 100명 이하일 때 시작할 수 있습니다.')
+    const next = scores[room.round]
+    if (!next) return
+    const round = {...resetRound, scores, round: room.round + 1, author: next.id}
+    if (next.virtual) {
+      const [answer] = chooseCandidates()
+      const clues = browserBotHint(answer)
+      await update({...round, phase: 'guess', deadline: Date.now() + phaseMs,
+        hints: clues ? [clues] : [], automaticHint: clues ? '' : browserAutomaticHint(answer)}, {word: answer, results: []})
+    } else {
+      await update({...round, phase: 'choose'})
+    }
+  }
+  async function selectAnswer() {
+    if (!isAuthor || room?.phase !== 'choose' || !candidates.includes(word)) return
+    await update({phase: 'hint', deadline: Date.now() + phaseMs}, {word, results: []})
     setWord('')
-    setCandidates(chooseCandidates())
-    setChoosing(false)
   }
   async function openGuess(hints = room?.hints ?? [], automaticHint = '') {
     await update({hints, automaticHint, phase: 'guess', deadline: Date.now() + phaseMs})
@@ -247,7 +270,7 @@ export function BrowserClass() {
     setWord('')
   }
   async function guess() {
-    if (!room || !uid || !currentAttempt || submitted) return
+    if (!room || !uid || isAuthor || !currentAttempt || submitted) return
     const value = word.trim()
     if (room.hints.some(entry => browserSimilarity(entry.word, value) === 100)) throw Error('공개된 힌트와 같은 단어입니다.')
     await setDoc(doc(answersPath(id, currentAttempt), uid), {word: value, submittedAt: serverTimestamp()})
@@ -258,7 +281,7 @@ export function BrowserClass() {
     const people = new Map(room.scores.map(score => [score.id, score.name]))
     const docs = (await getDocs(answersPath(id, currentAttempt))).docs.filter(entry => realPlayers.some(player => player.id === entry.id))
     if (docs.length < realPlayers.length && Date.now() < room.deadline) throw Error('전체 답안 제출 또는 제한 시간 종료를 기다려 주세요.')
-    const answer = (await getDoc(secretPath(id))).data()?.word
+    const answer = (await getDoc(secretPath(id, room))).data()?.word
     if (!answer) throw Error('출제 정답을 불러오지 못했습니다.')
     const correctIds = new Set<string>()
     const submittedWords = docs.map(entry => ({id: entry.id, word: entry.data().word as string}))
@@ -276,12 +299,13 @@ export function BrowserClass() {
     }, {word: answer, results})
   }
   async function publishAnswers() {
-    const results = (await getDoc(secretPath(id))).data()?.results as Result[] | undefined
+    if (!room) return
+    const results = (await getDoc(secretPath(id, room))).data()?.results as Result[] | undefined
     await update({published: true, results: results ?? []})
   }
   const submit = (operation: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void act(operation) }
   const seconds = Math.max(0, Math.ceil(((room?.deadline ?? 0) - now) / 1000))
-  const canGuess = room?.phase === 'guess' && room.scores.some(score => score.id === uid) && !submitted && seconds > 0
+  const canGuess = !isAuthor && room?.phase === 'guess' && room.scores.some(score => score.id === uid) && !submitted && seconds > 0
   const previousRoom = localStorage.getItem('matsci-browser-room')
   if (!id) return <main className="app stack entrance"><h1>MATSCI HIDDEN WORD</h1>
     <section className="panel stack"><h2>수업 게임</h2>
@@ -335,43 +359,47 @@ export function BrowserClass() {
       <button className="primary" onClick={() => setPracticeOpen(true)}>개인 연습 시작</button>
     </section>}
     {player && !host && room.phase !== 'lobby' && <p>{player.name} 님 · 본게임</p>}
-    {host && (room.phase === 'lobby' || room.phase === 'closed') && <section className="panel stack">
-      <h2>{room.phase === 'lobby' ? '본게임 준비' : '다음 문제 준비'}</h2>
-      {!choosing && <>
-        <p>화면을 공유 중이면 공유를 잠시 중지한 뒤 출제 단어를 선택하세요.</p>
-        <button className="primary" disabled={busy || room.phase === 'lobby' && !roster.length && !virtualCount}
-          onClick={() => setChoosing(true)}>비공개 출제 설정 열기</button>
-        <a href={href(id, 'watch')} target="_blank" rel="noopener noreferrer">보기 전용 화면 열기</a>
-      </>}
-      {choosing && <>
-      <p>보기 네 개 중 하나를 선택하세요.</p>
-      <button type="button" disabled={busy} onClick={() => { setChoosing(false); setWord('') }}>출제 설정 닫기</button>
+    {host && room.phase === 'lobby' && <section className="panel stack">
+      <h2>참가자 확정</h2>
+      <p>참가자가 모두 입장하면 명단을 확정하고 첫 출제 차례를 시작하세요.</p>
+      <button className="primary" disabled={busy || roster.length + virtualCount < 2}
+        onClick={() => void act(startRound)}>참가자 확정 및 시작</button>
+    </section>}
+    {room.round > 0 && author && <section className="panel stack">
+      <h2>출제 순서</h2>
+      <ol>{room.scores.map(score => <li key={score.id} aria-current={score.id === author.id ? 'step' : undefined}>
+        {score.name}{score.id === author.id ? ' · 현재 출제자' : ''}
+      </li>)}</ol>
+      <p>출제자 · <strong>{author.name}</strong></p>
+      <p>추리 참가자 · {room.scores.filter(score => score.id !== author.id).map(score => score.name).join(' · ')}</p>
+    </section>}
+    {isAuthor && room.phase === 'choose' && <section className="panel stack">
+      <h2>내 출제 단어 선택</h2>
       <div className="choices" role="group" aria-label="출제 단어 보기">
         {candidates.map(candidate => <button key={candidate} type="button" disabled={busy}
           aria-pressed={word === candidate} className={word === candidate ? 'primary' : undefined}
           onClick={() => setWord(candidate)}>{candidate}</button>)}
       </div>
-      <form className="row" onSubmit={submit(startRound)}>
-        <label>정답 단어<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
-        <button type="button" disabled={busy} onClick={() => { setCandidates(chooseCandidates()); setWord('') }}>다른 보기 받기</button>
-        <button className="primary" disabled={busy || !word.trim() || room.phase === 'lobby' && !roster.length && !virtualCount}>
-          {room.phase === 'lobby' ? '게임 시작하기' : '다음 문제 시작'}
-        </button>
-      </form>
-      </>}
-      {room.phase === 'closed' && <button disabled={busy} onClick={() => void act(() => update({phase: 'finished'}))}>게임 종료</button>}
+      <button className="primary" disabled={busy || !word} onClick={() => void act(selectAnswer)}>출제 단어 확정</button>
     </section>}
-    {room.round > 0 && !choosing && <section className="panel stack">
-      <h2>{room.round}번째 문제 · {room.phase === 'hint' ? '힌트 제시' : room.phase === 'guess' ? `${room.attempt}차 추리` : room.phase === 'finished' ? '최종 결과' : '제출 마감'}</h2>
+    {host && room.phase === 'closed' && <section className="panel row">
+      {room.round < room.scores.length && <button disabled={busy} onClick={() => void act(startRound)}>다음 참가자 출제 시작</button>}
+      <button disabled={busy} onClick={() => void act(() => update({phase: 'finished'}))}>게임 종료</button>
+    </section>}
+    {room.round > 0 && <section className="panel stack">
+      <h2>{room.round}번째 문제 · {room.phase === 'choose' ? '출제 단어 선택 중' : room.phase === 'hint' ? '힌트 제시' : room.phase === 'guess' ? `${room.attempt}차 추리` : room.phase === 'finished' ? '최종 결과' : '제출 마감'}</h2>
       {room.deadline > 0 && <p>{seconds}초 남음</p>}
       {room.hints.map(entry => <p key={entry.word}>{entry.word} · {entry.score}%</p>)}
       {room.automaticHint && <p>자동 힌트 · {room.automaticHint}</p>}
       {room.phase === 'hint' && room.hints.length > 0 && <p role="status">힌트가 65%에 미달했습니다. 다른 힌트를 제출해 주세요.</p>}
-      {host && room.phase === 'hint' && <form className="row" onSubmit={submit(hint)}>
+      {(isAuthor || host && !author) && room.phase === 'hint' && <form className="row" onSubmit={submit(hint)}>
+        {isAuthor && <p>내 출제 단어 · <strong>{secret}</strong></p>}
         <label>공개할 힌트<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
         <button className="primary" disabled={busy || !seconds || !word.trim()}>힌트 제출</button>
-        {!seconds && <button type="button" disabled={busy} onClick={() => void act(() => openGuess())}>추리 시작</button>}
+
       </form>}
+      {host && room.phase === 'hint' && !seconds &&
+        <button disabled={busy} onClick={() => void act(() => openGuess())}>추리 시작</button>}
       {canGuess && !watch && <form className="row" onSubmit={submit(guess)}>
         <label>답안<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
         <button className="primary" disabled={busy}>답안 제출</button>
@@ -396,7 +424,7 @@ export function BrowserClass() {
       <ol>{[...room.scores].sort((a, b) => b.points - a.points).map(score => <li key={score.id}>{score.name} · {score.points}점</li>)}</ol>
     </section>}
     {error && <p role="alert" className="notice">{error}</p>}
-    {!watch && !choosing && (room.phase === 'lobby' || !host) && <BrowserGameGuide/>}
+    {!watch && (room.phase === 'lobby' || !host) && <BrowserGameGuide/>}
     {!watch && !host && !!player && room.phase !== 'lobby' && room.phase !== 'finished' && <Dictionary/>}
   </main>
 }

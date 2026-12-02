@@ -30,13 +30,28 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/browserRooms/$(room)).data;
       }
       function host() { return signedIn() && roomState().owner == request.auth.uid; }
+      function author(d) { return signedIn() && d.get('author', '') == request.auth.uid; }
+      function answerId(d) { return 'answer-' + string(d.round); }
+      function validAuthorUpdate(before, after) {
+        let changes = after.diff(before).affectedKeys();
+        return author(before) && (
+          (before.phase == 'choose' && after.phase == 'hint' && changes.hasOnly(['phase', 'deadline']) &&
+            existsAfter(/databases/$(database)/documents/browserRooms/$(room)/private/$(answerId(before)))) ||
+          (before.phase == 'hint' && after.phase in ['hint', 'guess'] &&
+            request.time.toMillis() < before.deadline &&
+            changes.hasOnly(['phase', 'deadline', 'hints', 'automaticHint']) &&
+            after.hints.size() == before.hints.size() + 1 &&
+            (after.phase == 'guess' || changes.hasOnly(['hints'])))
+        );
+      }
       function validState(d) {
         return d.keys().hasAll(['owner', 'phase', 'round', 'attempt', 'deadline', 'hints', 'automaticHint',
             'answer', 'scores', 'results', 'published']) &&
-          d.keys().hasOnly(['owner', 'phase', 'round', 'attempt', 'deadline', 'hints', 'automaticHint',
+          d.keys().hasOnly(['owner', 'phase', 'round', 'attempt', 'deadline', 'hints', 'automaticHint', 'author',
             'answer', 'scores', 'results', 'published']) &&
           d.owner is string && d.owner.size() <= 128 &&
-          d.phase in ['lobby', 'hint', 'guess', 'review', 'closed', 'finished'] &&
+          d.get('author', '') is string && d.get('author', '').size() <= 128 &&
+          d.phase in ['lobby', 'choose', 'hint', 'guess', 'review', 'closed', 'finished'] &&
           d.round is int && d.round >= 0 && d.round <= 100 &&
           d.attempt is int && d.attempt >= 1 && d.attempt <= 3 &&
           d.deadline is int && d.deadline >= 0 &&
@@ -63,24 +78,29 @@ service cloud.firestore {
       allow create: if signedIn() && validState(request.resource.data) &&
         request.resource.data.owner == request.auth.uid && request.resource.data.phase == 'lobby' &&
         request.resource.data.round == 0 && request.resource.data.scores.size() == 0;
-      allow update: if host() && validState(request.resource.data) &&
-        request.resource.data.owner == resource.data.owner;
+      allow update: if validState(request.resource.data) &&
+        (host() && request.resource.data.owner == resource.data.owner || validAuthorUpdate(resource.data, request.resource.data));
       match /players/{uid} {
         allow get: if host() || signedIn() && request.auth.uid == uid;
         allow list: if host();
         allow create: if signedIn() && request.auth.uid == uid && roomState().phase == 'lobby' &&
           roomState().owner != uid && validPlayer(request.resource.data);
       }
-      match /private/answer {
-        allow get: if host();
-        allow create, update: if host() && validSecret(request.resource.data);
+      match /private/{secret} {
+        allow get: if host() || author(roomState()) && roomState().phase == 'hint' &&
+          secret == answerId(roomState());
+        allow create, update: if validSecret(request.resource.data) && (
+          host() || author(roomState()) && roomState().phase == 'choose' &&
+          secret == answerId(roomState()) && request.resource.data.results.size() == 0 &&
+          getAfter(/databases/$(database)/documents/browserRooms/$(room)).data.phase == 'hint'
+        );
       }
       match /attempts/{attempt}/answers/{uid} {
         allow get: if host() || signedIn() && request.auth.uid == uid;
         allow list: if host();
         allow create: if signedIn() && request.auth.uid == uid &&
           exists(/databases/$(database)/documents/browserRooms/$(room)/players/$(uid)) &&
-          roomState().phase == 'guess' && attempt == string(roomState().round) + '-' + string(roomState().attempt) &&
+          roomState().phase == 'guess' && !author(roomState()) && attempt == string(roomState().round) + '-' + string(roomState().attempt) &&
           request.time.toMillis() < roomState().deadline && validAnswer(request.resource.data);
       }
     }

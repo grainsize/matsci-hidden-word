@@ -70,3 +70,11 @@ export function browserAutomaticHint(answer: string) {
   if (entry && [entry.name, entry.english, ...entry.aliases].every(label => !normalize(entry.definition).includes(normalize(label)))) return entry.definition
   return `정답은 띄어쓰기를 빼고 ${normalize(answer).length}글자입니다.`
 }
+
+
+export function browserBotHint(answer: string) {
+  for (const entry of entries) {
+    const score = browserSimilarity(answer, entry.name)
+    if (score >= 65 && score < 100) return {word: entry.name.replace(/\s+/gu, ''), score}
+  }
+}
