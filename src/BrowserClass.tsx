@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
 import { collection, doc, getDocs, getDoc, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
 import QRCode from 'qrcode'
+import practiceExamples from '../functions/practice-examples.json'
+import { Dictionary } from './Dictionary'
 import { auth, db } from './firebase'
 import { answerPool, browserAutomaticHint, browserSimilarity } from './browserVocabulary'
 
@@ -56,6 +58,54 @@ const href = (id: string, mode = 'join') => {
 }
 const errorText = (err: unknown) => err instanceof Error ? err.message : '다시 시도해 주세요.'
 
+function chooseCandidates() {
+  const pool = [...answerPool]
+  return Array.from({length: 4}, () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
+}
+
+function BrowserGameGuide() {
+  return <section className="panel stack" aria-label="게임 안내">
+    <details className="guide">
+      <summary>게임 방법</summary>
+      <ol className="guide-steps">
+        <li>진행자 화면의 QR을 스캔하고 이름을 입력해 입장하세요.</li>
+        <li>진행자는 출제 보기 네 개 중 하나를 고르고 힌트를 제출합니다. 참가자는 공개 힌트와 재료용어사전을 보고 답안을 냅니다.</li>
+        <li>추리는 최대 세 차례입니다. 1차, 2차, 3차에서 맞히면 각각 3점, 2점, 1점을 받습니다.</li>
+      </ol>
+    </details>
+    <details className="guide">
+      <summary>유사도 계산 기준</summary>
+      <ol className="guide-steps">
+        <li><strong>같은 개념은 100%</strong><span>띄어쓰기와 대소문자를 정리하고, 등록된 한글명·영어명·약어·음역을 같은 개념으로 처리합니다. 예를 들어 적층결함, stacking fault, 스태킹폴트는 100%입니다.</span></li>
+        <li><strong>등록된 재료과학 관계</strong><span>상위 범주 한 단계는 79%, 두 단계는 68%, 세 단계는 60%입니다. 등록된 직접 관련어는 86%, 별도로 연결한 공정·조직·물성 관계는 78%입니다. 검토한 개별 단어쌍에는 별도 점수를 적용합니다. 예를 들어 시효와 석출은 86%입니다.</span></li>
+        <li><strong>간접 관련성과 0%</strong><span>같은 개념군은 58%, 공통 관련어를 통해 연결되는 쌍은 48%입니다. 이 웹 버전의 0%는 사전에서 관계를 찾지 못했다는 뜻입니다. 입력 순서를 바꿔도 점수는 같습니다.</span></li>
+        <li><strong>게임 적용</strong><span>힌트가 {threshold}% 이상이면 추리가 바로 열립니다. 10개까지 기준에 못 미치면 자동 힌트가 나옵니다. 답안도 {threshold}% 이상이면 인정되며, 정답과 같은 단어는 힌트로, 공개 힌트와 같은 단어는 답안으로 제출할 수 없습니다.</span></li>
+      </ol>
+    </details>
+  </section>
+}
+
+function BrowserPractice() {
+  const [base, setBase] = useState(practiceExamples[0])
+  const [input, setInput] = useState('')
+  const [result, setResult] = useState('')
+  return <details className="panel guide">
+    <summary>개인 연습</summary>
+    <form className="row" onSubmit={event => {
+      event.preventDefault()
+      if (input.trim()) setResult(`${base} · ${input.trim()} · ${browserSimilarity(base, input.trim()).toFixed(1)}%`)
+    }}>
+      <label>기준 단어<select value={base} onChange={event => { setBase(event.target.value); setResult('') }}>
+        {practiceExamples.map(example => <option key={example}>{example}</option>)}
+      </select></label>
+      <label>비교 단어<input required maxLength={80} value={input}
+        onChange={event => { setInput(event.target.value); setResult('') }}/></label>
+      <button disabled={!input.trim()}>유사도 확인</button>
+    </form>
+    {result && <p role="status">{result}</p>}
+  </details>
+}
+
 export function BrowserClass() {
   const query = new URLSearchParams(location.search)
   const id = query.get('room')?.match(/^[a-zA-Z0-9_-]{16,64}$/)?.[0] ?? ''
@@ -69,6 +119,7 @@ export function BrowserClass() {
   const [name, setName] = useState('')
   const [virtualInput, setVirtualInput] = useState('')
   const [word, setWord] = useState('')
+  const [candidates, setCandidates] = useState(chooseCandidates)
   const [qr, setQr] = useState('')
   const [secret, setSecret] = useState('')
   const [now, setNow] = useState(Date.now())
@@ -173,6 +224,7 @@ export function BrowserClass() {
       return {...resetRound, scores, round: current.round + 1, phase: 'hint', deadline: Date.now() + phaseMs}
     }, {word: word.trim(), results: []})
     setWord('')
+    setCandidates(chooseCandidates())
   }
   async function openGuess(hints = room?.hints ?? [], automaticHint = '') {
     await update({hints, automaticHint, phase: 'guess', deadline: Date.now() + phaseMs})
@@ -224,11 +276,6 @@ export function BrowserClass() {
   const submit = (operation: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void act(operation) }
   const seconds = Math.max(0, Math.ceil(((room?.deadline ?? 0) - now) / 1000))
   const canGuess = room?.phase === 'guess' && room.scores.some(score => score.id === uid) && !submitted && seconds > 0
-  const candidate = () => {
-    const options = answerPool.filter(value => value !== word)
-    setWord(options[Math.floor(Math.random() * options.length)])
-  }
-
   const previousRoom = localStorage.getItem('matsci-browser-room')
   if (!id) return <main className="app stack entrance"><h1>MATSCI HIDDEN WORD</h1>
     <section className="panel stack"><h2>수업 게임</h2>
@@ -270,9 +317,15 @@ export function BrowserClass() {
     {player && !host && <p>{player.name} 님 · {room.phase === 'lobby' ? '게임 시작 대기 중' : '개인 참가'}</p>}
     {host && (room.phase === 'lobby' || room.phase === 'closed') && <section className="panel stack">
       <h2>출제 단어</h2>
+      <p>보기 네 개 중 하나를 선택하세요.</p>
+      <div className="choices" role="group" aria-label="출제 단어 보기">
+        {candidates.map(candidate => <button key={candidate} type="button" disabled={busy}
+          aria-pressed={word === candidate} className={word === candidate ? 'primary' : undefined}
+          onClick={() => setWord(candidate)}>{candidate}</button>)}
+      </div>
       <form className="row" onSubmit={submit(startRound)}>
         <label>정답 단어<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
-        <button type="button" onClick={candidate}>후보 추천</button>
+        <button type="button" disabled={busy} onClick={() => { setCandidates(chooseCandidates()); setWord('') }}>다른 보기 받기</button>
         <button className="primary" disabled={busy || !word.trim() || room.phase === 'lobby' && !roster.length && !virtualCount}>
           {room.phase === 'lobby' ? '게임 시작하기' : '다음 문제 시작'}
         </button>
@@ -314,5 +367,8 @@ export function BrowserClass() {
       <ol>{[...room.scores].sort((a, b) => b.points - a.points).map(score => <li key={score.id}>{score.name} · {score.points}점</li>)}</ol>
     </section>}
     {error && <p role="alert" className="notice">{error}</p>}
+    <BrowserGameGuide/>
+    {!watch && room.phase === 'lobby' && <BrowserPractice/>}
+    {!watch && <Dictionary/>}
   </main>
 }

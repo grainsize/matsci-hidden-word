@@ -21,12 +21,28 @@ const pairs = new Set(rows(relations).flatMap(([base, ...neighbors]) => neighbor
 const parents = rows(hierarchy)
 const sameGroup = rows(groups)
 const curated = new Map([
+  ['시효', '시효경화', 91], ['시효', '인공시효', 90], ['시효', '자연시효', 88],
+  ['시효', '용체화처리', 75], ['시효', '과포화고용체', 77], ['시효', '경화', 61], ['시효', '열처리', 63],
+  ['결정립미세화', '홀페치관계', 92],
   ['시효', '석출', 86], ['시효', '과시효', 89], ['시효', '석출강화', 82],
   ['가공경화', '가공경화율', 97], ['석출상', '석출', 90],
   ['결정립미세화', '강도', 78], ['결정립미세화', '항복강도', 88],
 ].map(([a, b, score]) => [key(canonical(String(a)), canonical(String(b))), Number(score)]))
 const practiceSet = new Set([...practice, '전위', '슬립', '확산', '공공', '결정립계', '석출물', '석출상'].map(canonical))
-export const answerPool = pool.trim().split(/[|\n]/u).filter(word => !practiceSet.has(canonical(word)))
+export const answerPool = [...new Map(pool.trim().split(/[|\n]/u)
+  .map(word => word.replace(/\s+/gu, ''))
+  .filter(word => word && !practiceSet.has(canonical(word)))
+  .map(word => [canonical(word), word])).values()]
+
+const neighbors = new Map<string, Set<string>>()
+for (const pair of [...pairs, ...entries.flatMap(entry => entry.related.map(term => key(canonical(entry.name), canonical(term))))]) {
+  const [left, right] = pair.split('|')
+  for (const [a, b] of [[left, right], [right, left]]) {
+    const terms = neighbors.get(a) ?? new Set<string>()
+    terms.add(b)
+    neighbors.set(a, terms)
+  }
+}
 
 export function browserSimilarity(left: string, right: string) {
   const a = canonical(left)
@@ -44,7 +60,9 @@ export function browserSimilarity(left: string, right: string) {
   }
   if ([left, right].some((word, index) => words.get(normalize(word))?.related.some(term => canonical(term) === (index ? a : b)))) return 86
   if (pairs.has(key(a, b))) return 78
-  return sameGroup.some(group => group.includes(a) && group.includes(b)) ? 58 : 0
+  if (sameGroup.some(group => group.includes(a) && group.includes(b))) return 58
+  if ([...(neighbors.get(a) ?? [])].some(term => neighbors.get(b)?.has(term))) return 48
+  return 0
 }
 
 export function browserAutomaticHint(answer: string) {
