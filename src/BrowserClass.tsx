@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
-import { collection, doc, getDocs, getDoc, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
+import { collection, doc, getDocs, getDoc, getDocFromServer, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary } from './Dictionary'
@@ -202,7 +202,13 @@ export function BrowserClass() {
   useEffect(() => {
     setSecret('')
     if (!(isAuthor || host && !author) || room?.phase !== 'hint') return
-    return onSnapshot(secretPath(id, room), snap => setSecret(snap.data()?.word ?? ''), err => setError(errorText(err)))
+    let active = true
+    void getDocFromServer(secretPath(id, room)).then(snap => {
+      if (active) setSecret(snap.data()?.word ?? '')
+    }).catch(err => {
+      if (active) setError(errorText(err))
+    })
+    return () => { active = false }
   }, [id, isAuthor, host, author?.id, room?.phase, room?.round])
   useEffect(() => {
     if (room?.phase === 'choose') {
@@ -216,14 +222,14 @@ export function BrowserClass() {
   useEffect(() => {
     setSubmitted(false)
     setReceived(0)
-    if (!currentAttempt || !uid || watch) return
+    if (!currentAttempt || !uid || watch || isAuthor) return
     const ref = answersPath(id, currentAttempt)
     if (host) {
       const eligible = new Set(participantIds.split(','))
       return onSnapshot(ref, snap => setReceived(snap.docs.filter(entry => eligible.has(entry.id)).length), err => setError(errorText(err)))
     }
     return onSnapshot(doc(ref, uid), snap => setSubmitted(snap.exists()), err => setError(errorText(err)))
-  }, [currentAttempt, host, id, participantIds, uid, watch])
+  }, [currentAttempt, host, id, isAuthor, participantIds, uid, watch])
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(timer)
@@ -443,7 +449,7 @@ export function BrowserClass() {
               setWord(event.target.value)
               if (error === invalidHintMessage) setError('')
             }}/></label>
-          <button className="primary" disabled={busy || !seconds || !word.trim()}>{busy ? '유사도 계산 중…' : '힌트 제출'}</button>
+          <button className="primary" disabled={busy || !secret || !seconds || !word.trim()}>{busy ? '유사도 계산 중…' : '힌트 제출'}</button>
         </div>
         <p id="hint-restriction" role={error === invalidHintMessage ? 'alert' : undefined}
           className={error === invalidHintMessage ? 'notice' : 'muted'}>{invalidHintMessage}</p>
