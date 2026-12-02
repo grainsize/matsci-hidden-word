@@ -228,7 +228,6 @@ export function BrowserClass() {
 
   if (!room) return <main className="app stack"><p role="status">{error || '수업에 연결하는 중입니다.'}</p></main>
 
-  const virtualCount = room.scores.filter(player => player.virtual).length
 
   return <main className={watch ? 'app projector stack' : 'app stack'}>
     <h1>MATSCI HIDDEN WORD</h1>
