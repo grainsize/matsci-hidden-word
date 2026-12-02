@@ -27,8 +27,17 @@ type Room = {
   results: Result[]
   published: boolean
 }
+const virtualNames = [
+  '뉴턴', '아인슈타인', '에디슨', '맥스웰', '가우스', '푸아송',
+  '패러데이', '퀴리', '테슬라', '갈릴레이', '케플러', '파스칼'
+]
+const virtualName = (index: number) => {
+  const name = virtualNames[index % virtualNames.length]
+  const group = Math.floor(index / virtualNames.length) + 1
+  return group === 1 ? name : `${name} ${group}`
+}
 const makeVirtualPlayers = (count: number, offset: number): Score[] => Array.from({length: count}, (_, index) => ({
-  id: `virtual-${offset + index + 1}`, name: `가상 플레이어 ${offset + index + 1}`, points: 0, virtual: true
+  id: `virtual-${offset + index + 1}`, name: virtualName(offset + index), points: 0, virtual: true
 }))
 
 function virtualAnswers(room: Room, answer: string) {
