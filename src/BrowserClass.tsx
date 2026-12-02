@@ -85,12 +85,14 @@ function BrowserGameGuide() {
   </section>
 }
 
-function BrowserPractice() {
+function BrowserPractice({onBack}: {onBack: () => void}) {
   const [base, setBase] = useState(practiceExamples[0])
   const [input, setInput] = useState('')
   const [result, setResult] = useState('')
-  return <details className="panel guide">
-    <summary>개인 연습</summary>
+  return <section className="panel stack">
+    <h2>개인 연습</h2>
+    <p>기준 단어를 고르고 떠오르는 단어를 입력해 유사도를 확인하세요.</p>
+    <button type="button" onClick={onBack}>대기실로 돌아가기</button>
     <form className="row" onSubmit={event => {
       event.preventDefault()
       if (input.trim()) setResult(`${base} · ${input.trim()} · ${browserSimilarity(base, input.trim()).toFixed(1)}%`)
@@ -103,7 +105,7 @@ function BrowserPractice() {
       <button disabled={!input.trim()}>유사도 확인</button>
     </form>
     {result && <p role="status">{result}</p>}
-  </details>
+  </section>
 }
 
 export function BrowserClass() {
@@ -119,6 +121,8 @@ export function BrowserClass() {
   const [name, setName] = useState('')
   const [virtualInput, setVirtualInput] = useState('')
   const [word, setWord] = useState('')
+  const [practiceOpen, setPracticeOpen] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const [candidates, setCandidates] = useState(chooseCandidates)
   const [qr, setQr] = useState('')
   const [secret, setSecret] = useState('')
@@ -225,6 +229,7 @@ export function BrowserClass() {
     }, {word: word.trim(), results: []})
     setWord('')
     setCandidates(chooseCandidates())
+    setChoosing(false)
   }
   async function openGuess(hints = room?.hints ?? [], automaticHint = '') {
     await update({hints, automaticHint, phase: 'guess', deadline: Date.now() + phaseMs})
@@ -288,6 +293,15 @@ export function BrowserClass() {
   if (!room) return <main className="app stack"><p role="status">{error || '수업에 연결하는 중입니다.'}</p></main>
 
 
+  const inPractice = !host && !watch && !!player && room.phase === 'lobby' && practiceOpen
+  if (inPractice) return <main className="app stack">
+    <h1>MATSCI HIDDEN WORD</h1>
+    <p role="status">본게임이 시작되면 자동으로 이동합니다.</p>
+    <BrowserPractice onBack={() => setPracticeOpen(false)}/>
+    <BrowserGameGuide/>
+    <Dictionary tutorial/>
+  </main>
+
   return <main className={watch ? 'app projector stack' : 'app stack'}>
     <h1>MATSCI HIDDEN WORD</h1>
     {mode === 'host' && uid && !host && <p role="alert">이 수업을 연 브라우저에서 진행할 수 있습니다.</p>}
@@ -314,10 +328,23 @@ export function BrowserClass() {
         <button className="primary" disabled={busy}>입장</button>
       </form>
     </section>}
-    {player && !host && <p>{player.name} 님 · {room.phase === 'lobby' ? '게임 시작 대기 중' : '개인 참가'}</p>}
+    {player && !host && room.phase === 'lobby' && <section className="panel stack">
+      <h2>대기실</h2>
+      <p>{player.name} 님 · 게임 시작 대기 중</p>
+      <button className="primary" onClick={() => setPracticeOpen(true)}>개인 연습 시작</button>
+    </section>}
+    {player && !host && room.phase !== 'lobby' && <p>{player.name} 님 · 본게임</p>}
     {host && (room.phase === 'lobby' || room.phase === 'closed') && <section className="panel stack">
-      <h2>출제 단어</h2>
+      <h2>{room.phase === 'lobby' ? '본게임 준비' : '다음 문제 준비'}</h2>
+      {!choosing && <>
+        <p>화면을 공유 중이면 공유를 잠시 중지한 뒤 출제 단어를 선택하세요.</p>
+        <button className="primary" disabled={busy || room.phase === 'lobby' && !roster.length && !virtualCount}
+          onClick={() => setChoosing(true)}>비공개 출제 설정 열기</button>
+        <a href={href(id, 'watch')} target="_blank" rel="noopener noreferrer">보기 전용 화면 열기</a>
+      </>}
+      {choosing && <>
       <p>보기 네 개 중 하나를 선택하세요.</p>
+      <button type="button" disabled={busy} onClick={() => { setChoosing(false); setWord('') }}>출제 설정 닫기</button>
       <div className="choices" role="group" aria-label="출제 단어 보기">
         {candidates.map(candidate => <button key={candidate} type="button" disabled={busy}
           aria-pressed={word === candidate} className={word === candidate ? 'primary' : undefined}
@@ -330,9 +357,10 @@ export function BrowserClass() {
           {room.phase === 'lobby' ? '게임 시작하기' : '다음 문제 시작'}
         </button>
       </form>
+      </>}
       {room.phase === 'closed' && <button disabled={busy} onClick={() => void act(() => update({phase: 'finished'}))}>게임 종료</button>}
     </section>}
-    {room.round > 0 && <section className="panel stack">
+    {room.round > 0 && !choosing && <section className="panel stack">
       <h2>{room.round}번째 문제 · {room.phase === 'hint' ? '힌트 제시' : room.phase === 'guess' ? `${room.attempt}차 추리` : room.phase === 'finished' ? '최종 결과' : '제출 마감'}</h2>
       {room.deadline > 0 && <p>{seconds}초 남음</p>}
       {room.hints.map(entry => <p key={entry.word}>{entry.word} · {entry.score}%</p>)}
@@ -367,8 +395,7 @@ export function BrowserClass() {
       <ol>{[...room.scores].sort((a, b) => b.points - a.points).map(score => <li key={score.id}>{score.name} · {score.points}점</li>)}</ol>
     </section>}
     {error && <p role="alert" className="notice">{error}</p>}
-    <BrowserGameGuide/>
-    {!watch && room.phase === 'lobby' && <BrowserPractice/>}
-    {!watch && <Dictionary/>}
+    {!watch && !choosing && (room.phase === 'lobby' || !host) && <BrowserGameGuide/>}
+    {!watch && !host && !!player && room.phase !== 'lobby' && room.phase !== 'finished' && <Dictionary/>}
   </main>
 }
