@@ -438,17 +438,20 @@ function AdminHome({id}: {id: string}) {
     } catch (failure) { action.setError(optionalMessage(failure)) }
   }
 
-  async function startReal() {
-    if (knownClass && knownClass.stage < 5) {
-      if (await action.run('publishEntry', {id: knownClass.id})) location.hash = href('display', knownClass.id)
-    } else {
-      await create('reuse')
-    }
+  const canResume = knownClass && knownClass.stage < 5
+
+  async function resume() {
+    if (canResume && await action.run('publishEntry', {id: knownClass.id}))
+      location.hash = href('display', knownClass.id)
   }
 
   return <div className="stack">
     {!emulated && <Panel title="수업 시작">
-      {(knownClass || localRoster) && <button className="primary" onClick={startReal} disabled={action.pending}>수업 열기</button>}
+      {canResume && <p>저장된 수업 단계 · {stages[knownClass.stage]}</p>}
+      {(knownClass || localRoster) && <div className="row">
+        {canResume && <button onClick={resume} disabled={action.pending}>저장된 수업 이어 열기</button>}
+        <button className="primary" onClick={() => void create('reuse')} disabled={action.pending}>새 수업 · 대기실 열기</button>
+      </div>}
       {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
       {lookupError && <Notice message={lookupError}/>}
       {knownClass === null && (localRoster
