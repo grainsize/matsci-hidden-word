@@ -490,23 +490,6 @@ function AdminHome({id}: {id: string}) {
   </div>
 }
 
-function ProjectedStudentEntry({id}: {id: string}) {
-  const student = new URL(href('', id), emulated ? location.href : publicGameUrl).href
-  const [qr, setQr] = useState('')
-  useEffect(() => {
-    let active = true
-    void QRCode.toDataURL(student, {width: 512, margin: 4}).then(image => {
-      if (active) setQr(image)
-    }).catch(() => undefined)
-    return () => { active = false }
-  }, [student])
-  return <Panel title="학생 입장">
-    {qr && <img src={qr} alt="현재 수업 학생 입장 QR 코드" width={360} height={360}/>}
-    <p>QR을 스캔한 뒤 본명과 학번으로 로그인하세요.</p>
-    <a href={student} target="_blank" rel="noreferrer">학생 입장 주소 열기</a>
-  </Panel>
-}
-
 function Shares({id, open}: {id: string; open: boolean}) {
   const entry = useAction(id)
   const [published, setPublished] = useState(false)
@@ -849,7 +832,6 @@ function App() {
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
   else if (publicDisplay) content = state.stage === 5 ? <Result state={state}/> : <>
-    {state.stage < 3 && <ProjectedStudentEntry id={id} key={id}/>}
     <Arena state={state} now={now} answer={round?.publicAnswer}/>
     {state.stage === 4 && round && <SubmissionOverview round={round} participants={state.participatingTeams}/>}
   </>
