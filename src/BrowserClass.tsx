@@ -5,7 +5,7 @@ import QRCode from 'qrcode'
 import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary } from './Dictionary'
 import { auth, db } from './firebase'
-import { answerPool, browserAutomaticHint, browserBotHint, browserRelatedClues, browserSimilarity, evaluateBrowserHint, isBrowserWord, wordInputMessage } from './browserVocabulary'
+import { answerPool, browserBotHint, browserRelatedClues, browserSimilarity, evaluateBrowserHint, isBrowserWord, wordInputMessage } from './browserVocabulary'
 
 const threshold = 65
 const invalidHintMessage = '정답과 같은 단어나 이미 사용한 힌트는 제출할 수 없습니다.'
@@ -44,7 +44,8 @@ const makeVirtualPlayers = (count: number, offset: number): Score[] => Array.fro
 function virtualAnswers(room: Room, answer: string) {
   const options = answerPool.filter(word =>
     browserSimilarity(answer, word) < 100 &&
-    !room.hints.some(hint => browserSimilarity(hint.word, word) === 100))
+    !room.hints.some(hint => browserSimilarity(hint.word, word) === 100) &&
+    (!room.automaticHint || browserSimilarity(room.automaticHint, word) !== 100))
     .map(word => ({word, relevance: Math.max(0, ...room.hints.map(hint => browserSimilarity(hint.word, word)))}))
     .sort((a, b) => b.relevance - a.relevance)
   const bots = room.scores.filter(score => score.virtual && score.id !== room.author)
@@ -81,7 +82,7 @@ function BrowserGameGuide() {
       <summary>게임 방법</summary>
       <ol className="guide-steps">
         <li>진행자 화면의 QR을 스캔하고 이름을 입력해 입장하세요.</li>
-        <li>차례가 된 참가자는 자기 기기에서 출제 보기 네 개 중 하나를 고르고 힌트를 제출합니다. <strong>정답과 힌트의 유사도가 {threshold}% 이상이면 바로 추리를 시작합니다.</strong> 기준에 미달하면 다른 힌트를 제출하세요. 10개를 제출할 때까지 기준을 충족하지 못하면 자동 힌트가 나오고 추리가 시작됩니다. 제한 시간이 끝나도 추리를 시작할 수 있습니다.</li>
+        <li>차례가 된 참가자는 자기 기기에서 출제 보기 네 개 중 하나를 고르고 힌트를 제출합니다. <strong>정답과 힌트의 유사도가 {threshold}% 이상이면 바로 추리를 시작합니다.</strong> 기준에 미달하면 다른 힌트를 제출하세요. 10개를 제출할 때까지 기준을 충족하지 못하면 자동으로 관련 단어 하나가 공개되고 추리가 시작됩니다. 제한 시간이 끝나도 추리를 시작할 수 있습니다.</li>
         <li>참가자는 공개 힌트와 재료용어사전을 보고 답안을 냅니다.</li>
         <li>추리는 최대 세 차례입니다. 1차, 2차, 3차에서 맞히면 각각 3점, 2점, 1점을 받습니다.</li>
       </ol>
@@ -284,7 +285,7 @@ export function BrowserClass() {
       const [answer] = chooseCandidates()
       const clues = browserBotHint(answer)
       await update({...round, phase: 'guess', deadline: Date.now() + phaseMs,
-        hints: clues ? [clues] : [], automaticHint: clues ? '' : browserAutomaticHint(answer)}, {word: answer, results: []})
+        hints: clues ? [clues] : []}, {word: answer, results: []})
     } else {
       await update({...round, phase: 'choose'})
     }
@@ -305,7 +306,7 @@ export function BrowserClass() {
     const score = await evaluateBrowserHint(secret, guess)
     if (Date.now() >= room.deadline) throw Error('힌트 제출 시간이 끝났습니다.')
     const hints = [...room.hints, {word: guess, score}]
-    if (score >= threshold || hints.length === 10) await openGuess(hints, score < threshold ? browserAutomaticHint(secret) : '')
+    if (score >= threshold || hints.length === 10) await openGuess(hints, score < threshold ? browserBotHint(secret, hints.map(hint => hint.word))?.word ?? '' : '')
     else await update({hints})
     setWord('')
   }
@@ -313,7 +314,8 @@ export function BrowserClass() {
     if (!room || !uid || isAuthor || !currentAttempt || submitted) return
     const value = word.trim()
     if (!isBrowserWord(value)) throw Error(wordInputMessage)
-    if (room.hints.some(entry => browserSimilarity(entry.word, value) === 100)) throw Error('공개된 힌트와 같은 단어입니다.')
+    if (room.hints.some(entry => browserSimilarity(entry.word, value) === 100) ||
+      (room.automaticHint && browserSimilarity(room.automaticHint, value) === 100)) throw Error('공개된 힌트와 같은 단어입니다.')
     await setDoc(doc(answersPath(id, currentAttempt), uid), {word: value, submittedAt: serverTimestamp()})
     setWord('')
   }

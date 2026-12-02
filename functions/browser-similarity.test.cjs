@@ -9,7 +9,7 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     root: join(__dirname, '..'), server: {middlewareMode: true, hmr: false}
   });
   try {
-    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint, browserRelatedClues: clues, isBrowserWord, evaluateBrowserHint} = await server.ssrLoadModule('/src/browserVocabulary.ts');
+    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint, browserRelatedClues: clues, isBrowserWord, evaluateBrowserHint, browserBotHint} = await server.ssrLoadModule('/src/browserVocabulary.ts');
     for (const term of ['단량체', 'nanotwinning', 'stacking fault', 'α-Fe', 'SCC']) assert(isBrowserWord(term), term);
     for (const phrase of ['변형에 의한 강도 상승', 'banana juice', '원자, 탄소', '인장이다.', '']) {
       assert.equal(isBrowserWord(phrase), false, phrase);
@@ -59,6 +59,12 @@ test('browser similarity covers semantic clues while retaining game thresholds',
         assert(Number.isFinite(similarity) && similarity >= 0 && similarity <= 100);
         assert.equal(similarity, score(term, answer), `Asymmetric score for ${answer} / ${term}`);
       }
+      const first = browserBotHint(answer);
+      const second = browserBotHint(answer, [first.word]);
+      for (const automatic of [first, second]) {
+        assert(isBrowserWord(automatic.word) && automatic.score >= 65 && automatic.score < 100);
+      }
+      assert.notEqual(score(first.word, second.word), 100);
       const mapped = clues(answer);
       assert(mapped.length >= 5, `Only ${mapped.length} mapped clues for ${answer}`);
       assert.equal(new Set(mapped.map(clue => clue.word)).size, mapped.length);

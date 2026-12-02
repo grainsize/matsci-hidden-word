@@ -176,15 +176,15 @@ export async function evaluateBrowserHint(answer: string, clue: string) {
   }
 }
 
-export function browserAutomaticHint(answer: string) {
-  const entry = words.get(normalize(answer))
-  if (entry && [entry.name, entry.english, ...entry.aliases].every(label => !normalize(entry.definition).includes(normalize(label)))) return entry.definition
-  return `정답은 띄어쓰기를 빼고 ${normalize(answer).length}글자입니다.`
-}
+export function browserBotHint(answer: string, used: string[] = []) {
+  const excluded = new Set(used.map(canonical))
+  const mapped = browserRelatedClues(answer).filter(clue => !excluded.has(canonical(clue.word)))
+  const target = canonical(answer)
+  const independent = mapped.find(clue => !canonical(clue.word).includes(target) && !target.includes(canonical(clue.word)))
+  if (independent || mapped.length) return independent ?? mapped[0]
 
-
-export function browserBotHint(answer: string) {
   for (const entry of entries) {
+    if (excluded.has(canonical(entry.name))) continue
     const score = browserHintSimilarity(answer, entry.name)
     if (score >= 65 && score < 100) return {word: entry.name.replace(/\s+/gu, ''), score}
   }
