@@ -1,14 +1,14 @@
 export type Score = { points: number; correct: number; wrong: number }
 export type Scores = Record<string, Score>
 export type Hint = { word: string; score: number }
-export type Round = { awaitingNext?: boolean; automaticHint?: string; phase?: 'hint' | 'guess'; threshold?: number; attempt?: number; hintStart?: number; submitted?: string[]; number: number; host: string; key: string; deadline: number; hints: Hint[]; solved: string[]; limit: number; hintClosed: boolean; closed: boolean; gains?: Record<string, number>; trial?: Scores }
+export type Round = { publicAnswer?: string; publicGuesses?: Record<number, Pick<Guess, 'team' | 'guess' | 'correct'>[]>; awaitingNext?: boolean; automaticHint?: string; phase?: 'hint' | 'guess'; threshold?: number; attempt?: number; hintStart?: number; submitted?: string[]; number: number; host: string; key: string; deadline: number; hints: Hint[]; solved: string[]; limit: number; hintClosed: boolean; closed: boolean; gains?: Record<string, number>; trial?: Scores }
 export type Completed = { published?: boolean; number: number; host?: string; key: string; hints: Hint[]; gains: Record<string, number> }
 export type State = { rehearsal?: boolean; participatingTeams?: string[]; gameMode?: 'practice' | 'main'; readyTeams?: string[]; totalRounds?: number; stage: number; deadline: number; paused: boolean; remaining: number; round: Round | null; scores: Scores; completed: Completed[]; demo: boolean; pairedRehearsal?: boolean }
 export type Member = { virtual?: boolean; id: string; name: string; team: string; uid?: string | null; seen?: number }
 export type Word = { id: string; ko: string; en: string; difficulty: number }
 export type Room = { team: string; leader: string | null; roster: Member[]; candidates?: Word[]; votes?: Record<string, string>; selected?: Word; practiceAnswer?: Word; proposals?: { round: string; entries: { name: string; word: string }[] } }
 export type Rules = { stageSeconds: number[]; roundSeconds: number; awards: number[]; wrong: number; host: number; maxHints: number; minHints: number; stop: number; cooldown: number; fields: string[]; levels: number[] }
-export type Control = { rules: Rules; selected: Record<string, Word>; leaders: Record<string, string> }
+export type Control = { rehearsalHumanLeader?: boolean; rules: Rules; selected: Record<string, Word>; leaders: Record<string, string> }
 export type Guess = { attempt?: number; team: string; guess: string; correct: boolean; points: number }
 export type Live = { key?: string; number: number; host?: string; answer: string; guesses: Guess[] }
 export type History = Live & { number: number }

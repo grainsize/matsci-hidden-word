@@ -4,7 +4,7 @@ import { onIdTokenChanged, signInAnonymously, signInWithEmailAndPassword, signOu
 import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
-import type { Control, Hint, Live, Member, Room, Round, Rules, Scores, State } from './types'
+import type { Control, Guess, Hint, Live, Member, Room, Round, Rules, Scores, State } from './types'
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
@@ -565,25 +565,35 @@ function parseVocabulary(raw: string, file: string) {
   ])))
 }
 
-function SubmissionOverview({round, live, participants = teams}: {round: Round; live: Live; participants?: string[]}) {
+function AttemptAnswers({guesses, teams}: {guesses: Pick<Guess, 'team' | 'guess' | 'correct'>[]; teams: string[]}) {
+  return <ul className="roster">{teams.map(team => {
+    const guess = guesses.filter(entry => entry.team === team).at(-1)
+    return <li key={team}><b>{teamLabel(team)}</b>
+      {guess ? <span>{guess.guess} · {guess.correct ? '정답' : '오답'}</span> : <small>미제출</small>}
+    </li>
+  })}</ul>
+}
+
+function SubmissionOverview({round, action, participants = teams}: {round: Round; action?: Action; participants?: string[]}) {
   const attempt = round.attempt ?? 1
   const guessingTeams = participants.filter(team => team !== round.host)
-  const submitted = round.submitted?.length ?? new Set(live.guesses.map(guess => guess.team)).size
+  const submitted = round.submitted?.length ?? 0
   const lastFinished = round.closed || round.awaitingNext ? attempt : attempt - 1
   return <Panel title="조별 답안 제출">
     {round.phase === 'guess' && !round.closed && !round.awaitingNext &&
       <p role="status">{attempt}차 답안 제출 · {submitted} / {guessingTeams.length}조</p>}
     {Array.from({length: lastFinished}, (_, index) => index + 1).map(completedAttempt => {
-      const guesses = live.guesses.filter(guess => (guess.attempt ?? 1) === completedAttempt)
-      return <details key={`${round.key}:${completedAttempt}`}>
+      const guesses = round.publicGuesses?.[completedAttempt]
+      const key = `${round.key}:${completedAttempt}`
+      if (guesses) return <details key={key} open>
         <summary>{completedAttempt}차 답안 보기</summary>
-        <ul className="roster">{guessingTeams.map(team => {
-          const guess = guesses.filter(entry => entry.team === team).at(-1)
-          return <li key={team}><b>{teamLabel(team)}</b>
-            {guess ? <span>{guess.guess} · {guess.correct ? '정답' : '오답'}</span> : <small>미제출</small>}
-          </li>
-        })}</ul>
+        <AttemptAnswers guesses={guesses} teams={guessingTeams}/>
       </details>
+      if (!action) return null
+      return <button key={key} type="button" disabled={action.pending}
+        onClick={() => void action.run('publishAttempt', {round: round.key, attempt: completedAttempt})}>
+        {completedAttempt}차 답안 보기
+      </button>
     })}
   </Panel>
 }
@@ -610,7 +620,6 @@ function ProjectedRoster({roster, readyTeams}: {roster: Member[]; readyTeams: st
 function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const control = useDoc<Control>(`sessions/${id}/private/control`)?.value
   const roster = useTeamRoster(id)
-  const live = useDoc<Live>(`sessions/${id}/private/live`)?.value
   const reveal = useDoc<{answer: string}>(state.round?.closed && state.round.solved.length > 0
     ? `sessions/${id}/reveals/${state.round.key}` : '')?.value
   const action = useAction(id)
@@ -672,7 +681,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
         }}>대기실로 돌아가기</button>}
         {state.stage < 5 && !round?.closed && !round?.awaitingNext && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {state.rehearsal && state.stage === 4 && round && !round.closed && !round.awaitingNext && !state.paused && now < round.deadline &&
-          round.phase &&
+          round.phase && !(round.phase === 'hint' && round.host === '8' && control.rehearsalHumanLeader) &&
           <button className="primary" disabled={action.pending} onClick={() => void action.run(
             round.phase === 'hint' ? 'rehearsalHint' : 'rehearsalGuesses', {round: round.key, attempt: round.attempt}
           )}>{round.phase === 'hint' ? '가상 조장 힌트 제출' : '가상 조장 답안 제출'}</button>}
@@ -684,22 +693,27 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
         {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 조 출제</button>}
       </div>
       <Notice message={action.error}/>
-      {state.rehearsal && state.stage === 3 && !control.selected['8'] &&
+      {state.rehearsal && state.stage === 3 && !control.selected['8'] && !control.rehearsalHumanLeader &&
         <button disabled={action.pending || state.paused} onClick={() => void action.run('rehearsalChoose')}>8조 가상 조장 확정</button>}
       {state.stage === 3 && <div className="row"><p>{selectedTeams.length} / {joinedTeams.length}개 {state.rehearsal ? '참가' : '접속'} 조 확정{joinedTeams.length < 2 && ' · 두 조 이상 접속하면 시작할 수 있습니다.'}</p><button disabled={action.pending || state.paused} onClick={()=>action.run('extendSelection')}>선택 시간 1분 연장</button></div>}
     </Panel>
     {state.stage < 3 && <ProjectedRoster roster={roster} readyTeams={state.readyTeams ?? []}/>}
     <SimilarityGuide/>
-    {state.stage === 5 ? <Result state={state}/> : <Arena state={state} now={now} answer={reveal?.answer}/>}
-    {state.stage === 4 && round && live?.key === round.key && <SubmissionOverview round={round} live={live} participants={state.participatingTeams}/>}
+    {state.stage === 5 ? <Result state={state}/> : <Arena state={state} now={now} answer={round?.publicAnswer ?? reveal?.answer}/>}
+    {state.stage === 4 && round && <SubmissionOverview round={round} action={action} participants={state.participatingTeams}/>}
 
     <Panel title="접속 현황"><div className="team-grid">{teams.map(team=>{
       const people = roster.filter(m=>m.team===team)
       return <details key={team}><summary>{teamLabel(team)} · {people.filter(m=>m.virtual || now-(m.seen||0)<70000).length}/{people.length}명</summary>
         <ul className="roster">{people.map(m=><li key={m.id}><span>{m.name} {(m.uid && control.leaders[team] === m.uid || m.virtual && control.leaders[team] === m.id) && <small>조장</small>}</span>
-          <div className="row">{m.uid && !state.rehearsal && <button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button>}<button disabled={action.pending || !m.uid} title={!m.uid ? '아직 접속하지 않은 학생입니다.' : undefined} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div></li>)}</ul></details>
+          <div className="row">{m.uid && control.leaders[team] !== m.uid && <button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button>}<button disabled={action.pending || !m.uid} title={!m.uid ? '아직 접속하지 않은 학생입니다.' : undefined} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div></li>)}</ul></details>
     })}</div></Panel>
   </div><aside className="stack">
+    <Panel title="공용 전광판">
+      <a className="button" href={new URL(href('watch', id), emulated ? location.href : publicGameUrl).href}
+        target="_blank" rel="noreferrer">공용 전광판 열기</a>
+      <p>이 링크를 공용 컴퓨터에서 열면 같은 게임 화면을 볼 수 있습니다.</p>
+    </Panel>
     <Shares id={id} open={state.stage < 5 && !state.pairedRehearsal && !state.rehearsal}/>
     {state.demo && !state.rehearsal && <Panel title="테스트 조 전환">
       <p className="muted">조를 열고 미리 입력된 가상 학생 이름으로 참가하세요.</p>
@@ -736,6 +750,7 @@ function App() {
   const mode = routeMode === 'practice' || routeMode === 'solo' ? '' :
     routeMode === 'admin' || routeMode === 'solo-display' ? 'display' : routeMode
   const projector = mode === 'display'
+  const publicDisplay = mode === 'watch'
   const [entryId, setEntryId] = useState('')
   const [entryStatus, setEntryStatus] = useState<'loading' | 'waiting' | 'error'>('loading')
   const needsEntry = !mode && !explicitId
@@ -766,7 +781,7 @@ function App() {
   const state = snapshot?.value
   const round = state?.round
   useEffect(() => {
-    if (!configured || !id) return
+    if (!configured || !id || publicDisplay) return
     let cancelled = false
     const sync = async () => {
       const before = Date.now()
@@ -776,11 +791,11 @@ function App() {
     void sync()
     const timer = setInterval(sync, 180000)
     return () => {cancelled = true;clearInterval(timer)}
-  }, [id])
+  }, [id, publicDisplay])
   useEffect(() => {
-    if (!identity?.user || !round || round.closed || round.awaitingNext || state?.paused || now < round.deadline) return
+    if (publicDisplay || !identity?.user || !round || round.closed || round.awaitingNext || state?.paused || now < round.deadline) return
     void invoke('tick',{id}).catch(()=>undefined)
-  }, [identity?.user, id, round?.key, round?.closed, round?.awaitingNext, state?.paused, !!round && now >= round.deadline])
+  }, [publicDisplay, identity?.user, id, round?.key, round?.closed, round?.awaitingNext, state?.paused, !!round && now >= round.deadline])
   let content
   if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
   else if (projector && !macAdmin && !emulated) content = <Panel title="프로젝터 연결">
@@ -801,16 +816,20 @@ function App() {
   else if (!id) content = <Notice message="학생 입장 또는 프로젝터 메뉴를 선택하세요."/>
   else if (!snapshot) content = <p role="status">세션에 연결하는 중입니다.</p>
   else if (!state) content = <Notice message={snapshot.error ? '세션 연결을 확인하세요.' : '세션을 찾을 수 없습니다. 접속 링크를 다시 확인하세요.'}/>
+  else if (publicDisplay) content = state.stage === 5 ? <Result state={state}/> : <>
+    <Arena state={state} now={now} answer={round?.publicAnswer}/>
+    {state.stage === 4 && round && <SubmissionOverview round={round} participants={state.participatingTeams}/>}
+  </>
   else if (mode === 'display') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
   else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
   const currentProjectorHref = projectorHref(state && !projector ? id : '')
-  return <div className={projector ? 'app projector' : 'app'}>
+  return <div className={projector || publicDisplay ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={projector ? href('display', '') : href('', id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
-      <nav aria-label="게임 화면">
+      {!publicDisplay && <nav aria-label="게임 화면">
         {projector && identity?.admin ? <><a href={href('display','')}>수업 열기 · 전광판</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
           : <><a href={href('','')}>학생 입장</a><a href={currentProjectorHref}>프로젝터</a></>}
-      </nav></header>
+      </nav>}</header>
     <main className={!id ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
 }

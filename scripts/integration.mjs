@@ -221,10 +221,16 @@ for (let number=1;number<=3;number++) {
     if (number === 1) await guess(others[0], '전위', 'FAILED_PRECONDITION')
     const first = await guess(others[0], number === 3 ? '우산' : number === 1 ? selected[host] + '율' : selected[host])
     assert.deepEqual(first,{received:true})
-    assert.deepEqual((await publicState()).round.solved,[])
+    const collecting = (await publicState()).round
+    assert.deepEqual(collecting.solved,[])
+    assert.equal(collecting.publicGuesses?.[attempt], undefined)
+    await admin('publishAttempt', {round: collecting.key, attempt}, 'FAILED_PRECONDITION')
     await callStudent(leaders[others[0]],'guess',{round:round.key,attempt,word:'우산',requestId:randomUUID()},'FAILED_PRECONDITION')
     const results = await Promise.all(others.slice(1).map(team=>guess(team, number === 3 ? '우산' : selected[host])))
     assert(results.every(result=>result.received))
+    await callStudent(leaders[others[0]], 'publishAttempt', {round: round.key, attempt}, 'PERMISSION_DENIED')
+    await admin('publishAttempt', {round: round.key, attempt})
+    assert.equal((await publicState()).round.publicGuesses[attempt].length, others.length)
     if (attempt < lastAttempt) {
       const waiting = (await publicState()).round
       assert.equal(waiting.attempt, attempt)
@@ -238,8 +244,10 @@ for (let number=1;number<=3;number++) {
   if (number === 3) {
     const reveal = await response(`${dbUrl}/${publicPath}/reveals/${round.key}`, leaders['1'].idToken)
     assert.equal(reveal.status, 404, 'An unsolved round must have no reveal document')
+    assert.equal((await publicState()).round.publicAnswer, undefined)
   } else {
     assert.equal(doc(await read(`${publicPath}/reveals/${round.key}`,leaders['1'].idToken)).answer,selected[host])
+    assert.equal((await publicState()).round.publicAnswer, selected[host])
   }
   assert.equal((await publicState()).round.gains[number === 3 ? host : others[0]],number === 3 ? 6 : 3)
   if (number < 3) await admin('next')
@@ -318,9 +326,30 @@ for (let number = 2; number <= 10; number++) {
   if (number === 8) {
     assert.equal(rehearsalRound.host, '8')
     await rehearsalStudent('hint', {round: rehearsalRound.key, word:'우산'}, 'PERMISSION_DENIED')
-    await rehearsalTurn('rehearsalHint')
+    const student8 = (await rehearsalTeam('8')).roster.find(member => member.uid === rehearsalPlayer.localId)
+    await rehearsalAdmin('leader', {student: student8.id})
+    assert.equal((await rehearsalTeam('8')).leader, rehearsalPlayer.localId)
+    await rehearsalTurn('rehearsalHint', 'FAILED_PRECONDITION')
+    const {seed, concept} = await import('../functions/vocabulary.cjs')
+    const {knownScore} = await import('../functions/engine.cjs')
+    const answer = concept((await rehearsalLive()).answer, seed)
+    const hint = seed.find(word => {
+      const score = knownScore(answer, concept(word.ko, seed))
+      return score >= 65 && score < 100
+    })
+    await rehearsalStudent('hint', {round: rehearsalRound.key, word:hint.ko})
     await rehearsalTurn('rehearsalGuesses')
     assert(!(await rehearsalLive()).guesses.some(guess => guess.team === '8'))
+  } else if (number === 9) {
+    await rehearsalTurn('rehearsalHint')
+    await rehearsalTurn('rehearsalGuesses')
+    assert.equal((await rehearsalLive()).guesses.length, 8)
+    assert.equal((await rehearsalState()).round.closed, false)
+    await rehearsalStudent('guess', {
+      round: rehearsalRound.key, attempt: 1, requestId: randomUUID(), word: (await rehearsalLive()).answer
+    })
+    assert.deepEqual((await rehearsalState()).round.solved, ['8'])
+    continue
   }
   await rehearsalAdmin('close')
 }
