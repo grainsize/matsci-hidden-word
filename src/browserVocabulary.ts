@@ -4,13 +4,24 @@ import relations from '../functions/concept-relations.txt?raw'
 import hierarchy from '../functions/concept-hierarchy.txt?raw'
 import groups from '../functions/concept-groups.txt?raw'
 import practice from '../functions/practice-examples.json'
+import supplement from '../functions/dictionary-supplement.json'
+import foundations from './similarity-foundations.json'
+import vectorData from './browser-vectors.json'
 
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/gu, '')
 const entries = source.split('\n').filter(line => line && !line.startsWith('#')).map(line => {
   const [name, english, aliases = '', definition = '', , related = ''] = line.split('|')
   return {name, english, aliases: aliases.split(',').filter(Boolean), definition, related: related.split(',').filter(Boolean)}
 })
-const words = new Map(entries.flatMap(entry => [entry.name, entry.english, ...entry.aliases].map(label => [normalize(label), entry] as const)))
+const vocabulary = [
+  ...foundations.map(([name, english, definition]) => ({name, english, definition, aliases: [], related: []})),
+  ...supplement.map(row => {
+    const [name, , aliases, definition] = row as [string, string, string[], string]
+    return {name, english: '', aliases, definition, related: []}
+  }),
+  ...entries
+]
+const words = new Map(vocabulary.flatMap(entry => [entry.name, entry.english, ...entry.aliases].filter(Boolean).map(label => [normalize(label), entry] as const)))
 const canonical = (value: string) => {
   const word = words.get(normalize(value))?.name ?? value
   return normalize(['석출물', '석출상'].includes(word) ? '석출상' : word)
@@ -44,6 +55,28 @@ for (const pair of [...pairs, ...entries.flatMap(entry => entry.related.map(term
   }
 }
 
+const vectors = new Map(vectorData.map(([name, encoded]) => {
+  const data = Int8Array.from(atob(encoded), byte => byte.charCodeAt(0))
+  const magnitude = Math.sqrt(data.reduce((sum, value) => sum + value ** 2, 0))
+  return [canonical(name), {data, magnitude}] as const
+}))
+
+function semanticScore(a: string, b: string) {
+  const left = vectors.get(a)
+  const right = vectors.get(b)
+  if (!left || !right) return 0
+  const dot = left.data.reduce((sum, value, index) => sum + value * right.data[index], 0)
+  const cosine = dot / (left.magnitude * right.magnitude)
+  return Math.round(Math.max(0, Math.min(64, (cosine - 0.72) / 0.22 * 64)) * 10) / 10
+}
+
+function descriptionScore(left: string, right: string) {
+  const description = words.get(normalize(left))?.definition
+  const term = normalize(right)
+  if (description && term.length >= 2 && normalize(description).includes(term)) return 45
+  return 0
+}
+
 export function browserSimilarity(left: string, right: string) {
   const a = canonical(left)
   const b = canonical(right)
@@ -60,9 +93,9 @@ export function browserSimilarity(left: string, right: string) {
   }
   if ([left, right].some((word, index) => words.get(normalize(word))?.related.some(term => canonical(term) === (index ? a : b)))) return 86
   if (pairs.has(key(a, b))) return 78
-  if (sameGroup.some(group => group.includes(a) && group.includes(b))) return 58
-  if ([...(neighbors.get(a) ?? [])].some(term => neighbors.get(b)?.has(term))) return 48
-  return 0
+  const groupScore = sameGroup.some(group => group.includes(a) && group.includes(b)) ? 58 : 0
+  const indirect = [...(neighbors.get(a) ?? [])].some(term => neighbors.get(b)?.has(term)) ? 48 : 0
+  return Math.max(groupScore, indirect, semanticScore(a, b), descriptionScore(left, right), descriptionScore(right, left))
 }
 
 export function browserAutomaticHint(answer: string) {
