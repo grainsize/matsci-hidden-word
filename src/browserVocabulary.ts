@@ -23,6 +23,16 @@ const vocabulary = [
   ...entries
 ]
 const words = new Map(vocabulary.flatMap(entry => [entry.name, entry.english, ...entry.aliases].filter(Boolean).map(label => [normalize(label), entry] as const)))
+export function isBrowserWord(value: string) {
+  const text = value.normalize('NFKC').trim()
+  if (!text || /[\p{Cc}\p{Cf}]/u.test(text)) return false
+  if (words.has(normalize(text))) return true
+  return /[\p{L}]/u.test(text) &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[-‐‑'’][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u.test(text)
+}
+
+export const wordInputMessage = '단어 하나를 입력하세요. 사전에 등록된 용어는 원래 표기로 입력할 수 있습니다.'
+
 const canonical = (value: string) => {
   const word = words.get(normalize(value))?.name ?? value
   return normalize(['석출물', '석출상'].includes(word) ? '석출상' : word)
@@ -146,6 +156,7 @@ export function browserHintSimilarity(answer: string, clue: string) {
 }
 
 export async function evaluateBrowserHint(answer: string, clue: string) {
+  if (!isBrowserWord(clue)) throw Error(wordInputMessage)
   const score = browserHintSimilarity(answer, clue)
   if (score >= 65 || (vectors.has(canonical(answer)) && vectors.has(canonical(clue)))) return score
 

@@ -9,7 +9,13 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     root: join(__dirname, '..'), server: {middlewareMode: true, hmr: false}
   });
   try {
-    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint, browserRelatedClues: clues} = await server.ssrLoadModule('/src/browserVocabulary.ts');
+    const {answerPool, browserSimilarity: score, browserHintSimilarity: hint, browserRelatedClues: clues, isBrowserWord, evaluateBrowserHint} = await server.ssrLoadModule('/src/browserVocabulary.ts');
+    for (const term of ['단량체', 'nanotwinning', 'stacking fault', 'α-Fe', 'SCC']) assert(isBrowserWord(term), term);
+    for (const phrase of ['변형에 의한 강도 상승', 'banana juice', '원자, 탄소', '인장이다.', '']) {
+      assert.equal(isBrowserWord(phrase), false, phrase);
+    }
+    await assert.rejects(evaluateBrowserHint('가공경화', '변형에 의한 강도 상승'), /단어 하나/);
+    assert.equal(await evaluateBrowserHint('적층결함', 'stacking fault'), 100);
     const unrelated = score('고분자', '마르텐사이트');
     for (const term of ['원자', '탄소', '수소']) {
       const similarity = score('고분자', term);
@@ -56,7 +62,7 @@ test('browser similarity covers semantic clues while retaining game thresholds',
       const mapped = clues(answer);
       assert(mapped.length >= 5, `Only ${mapped.length} mapped clues for ${answer}`);
       assert.equal(new Set(mapped.map(clue => clue.word)).size, mapped.length);
-      assert(mapped.every(clue => clue.score === hint(answer, clue.word) && score(answer, clue.word) < 100));
+      assert(mapped.every(clue => isBrowserWord(clue.word) && clue.score === hint(answer, clue.word) && score(answer, clue.word) < 100));
     }
     for (const answer of answerPool) {
       const validClues = dictionary.filter(term => {
