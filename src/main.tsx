@@ -380,6 +380,8 @@ const macAdminOrigin = 'http://127.0.0.1:8788'
 const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === macAdminOrigin
 const projectorHref = (id: string) => macAdmin || emulated ? href('display', id) : macAdminOrigin + '/' + href('display', id)
 const publicGameUrl = 'https://grainsize.github.io/matsci-hidden-word/'
+const publicProjectorUrl = 'https://scikey-words.web.app/'
+const firebaseProjector = location.hostname === 'scikey-words.web.app' || location.hostname === 'scikey-words.firebaseapp.com'
 
 function AdminAuth({user}: {user: User | null}) {
   const [password, setPassword] = useState('')
@@ -628,6 +630,14 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const [file, setFile] = useState<File | null>(null)
   const [newRoster, setNewRoster] = useState<File | null>(null)
   const [message, setMessage] = useState('')
+  const [projectorError, setProjectorError] = useState('')
+  useEffect(() => {
+    let active = true
+    void invoke('publishProjector', {id}).catch(error => {
+      if (active) setProjectorError(optionalMessage(error))
+    })
+    return () => { active = false }
+  }, [id])
   async function exportResults(format: string) {
     const result = await action.run<{state: State; rounds: Live[]}>('export')
     if (!result) return
@@ -710,9 +720,10 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
     })}</div></Panel>
   </div><aside className="stack">
     <Panel title="공용 전광판">
-      <a className="button" href={new URL(href('watch', id), emulated ? location.href : publicGameUrl).href}
+      <a className="button" href={emulated ? href('watch', id) : publicProjectorUrl}
         target="_blank" rel="noreferrer">공용 전광판 열기</a>
-      <p>이 링크를 공용 컴퓨터에서 열면 같은 게임 화면을 볼 수 있습니다.</p>
+      <p>공용 컴퓨터에서 이 주소를 열면 맥에서 연 수업을 볼 수 있습니다.</p>
+      <Notice message={projectorError}/>
     </Panel>
     <Shares id={id} open={state.stage < 5 && !state.pairedRehearsal && !state.rehearsal}/>
     {state.demo && !state.rehearsal && <Panel title="테스트 조 전환">
@@ -748,27 +759,27 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
 function App() {
   const {mode: routeMode,id: explicitId} = useRoute()
   const mode = routeMode === 'practice' || routeMode === 'solo' ? '' :
-    routeMode === 'admin' || routeMode === 'solo-display' ? 'display' : routeMode
+    routeMode === 'admin' || routeMode === 'solo-display' ? 'display' : routeMode || (firebaseProjector ? 'watch' : '')
   const projector = mode === 'display'
   const publicDisplay = mode === 'watch'
   const [entryId, setEntryId] = useState('')
   const [entryStatus, setEntryStatus] = useState<'loading' | 'waiting' | 'error'>('loading')
-  const needsEntry = !mode && !explicitId
+  const needsEntry = (!mode || publicDisplay) && !explicitId
   const id = routeMode === 'solo-display' ? '' : explicitId || (needsEntry ? entryId : '')
   useEffect(() => {
     if (!configured || !needsEntry) return
     let cancelled = false
     const update = () => {
-      void invoke<{id: string | null}>('studentEntry').then(result => {
+      void invoke<{id: string | null}>(publicDisplay ? 'projectorEntry' : 'studentEntry').then(result => {
         if (cancelled) return
-        if (result.id) setEntryId(result.id)
+        if (result.id || publicDisplay) setEntryId(result.id ?? '')
         setEntryStatus('waiting')
       }).catch(() => { if (!cancelled) setEntryStatus('error') })
     }
     update()
-    const timer = setInterval(update, 20000)
+    const timer = setInterval(update, publicDisplay ? 3000 : 20000)
     return () => {cancelled = true; clearInterval(timer)}
-  }, [needsEntry])
+  }, [needsEntry, publicDisplay])
   const [identity, setIdentity] = useState<{user: User | null; admin: boolean}>()
   const [clockOffset, setClockOffset] = useState(0)
   const realNow = useNow()
@@ -805,6 +816,10 @@ function App() {
   else if (projector && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
   else if (projector && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
   else if (!id && mode === 'display') content = <AdminHome id={id}/>
+  else if (publicDisplay && !id) content = <Panel title="공용 전광판">
+    <p role="status">{entryStatus === 'error' ? '맥의 게임 서버에 다시 연결하는 중입니다.' :
+      entryStatus === 'loading' ? '전광판을 연결하는 중입니다.' : '맥에서 수업 전광판을 열면 여기에 표시됩니다.'}</p>
+  </Panel>
   else if (needsEntry && (!id || snapshot && !state)) content = <>
     <EntryHero/>
     <p role="status">{entryStatus === 'loading' ? '수업에 연결하는 중입니다.'

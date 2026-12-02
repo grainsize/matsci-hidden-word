@@ -29,6 +29,7 @@ if (credentialJson) {
 }
 const db = getFirestore();
 const entryRef = db.collection('_site').doc('studentEntry');
+const projectorEntryRef = db.collection('_site').doc('projectorEntry');
 const local = process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-matsci';
 const options = {region: 'asia-northeast3', memory: '1GiB', timeoutSeconds: 120, maxInstances: 4, concurrency: 12};
 const reject = (message, code = 'failed-precondition') => { throw new HttpsError(code, message); };
@@ -254,6 +255,10 @@ function settingsFrom(input) {
 
 async function command(req) {
   if (req.data?.action === 'clock') return {time: Date.now()};
+  if (req.data?.action === 'projectorEntry') {
+    const id = (await projectorEntryRef.get()).data()?.id;
+    return {id: validId(id) && (await references(id).session.get()).exists ? id : null};
+  }
   if (req.data?.action === 'studentEntry') {
     const id = (await entryRef.get()).data()?.id;
     const state = validId(id) ? (await references(id).session.get()).data() : undefined;
@@ -405,7 +410,7 @@ async function command(req) {
     }
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','startNextAttempt','publishEntry','backStage','startMain','rehearsalHint','rehearsalGuesses','rehearsalChoose','publishAttempt']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','startNextAttempt','publishEntry','publishProjector','backStage','startMain','rehearsalHint','rehearsalGuesses','rehearsalChoose','publishAttempt']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','leave','ping','ready','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -425,6 +430,10 @@ async function command(req) {
       tx.set(r.live, setupRound(state, config, number, answer, time));
       tx.set(r.session, state);
     };
+    if (action === 'publishProjector') {
+      tx.set(projectorEntryRef, {id});
+      return {ok: true};
+    }
     if (action === 'publishEntry') {
       if (state.stage === 5) reject('이미 종료된 세션입니다.');
       if (state.rehearsal || state.pairedRehearsal) reject('테스트 수업은 학생 기본 주소에 연결할 수 없습니다.');
