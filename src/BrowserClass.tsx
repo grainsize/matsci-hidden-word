@@ -24,8 +24,8 @@ type Room = {
   results: Result[]
   published: boolean
 }
-const virtualPlayers: Score[] = Array.from({length: 5}, (_, index) => ({
-  id: `virtual-${index + 1}`, name: `가상 플레이어 ${index + 1}`, points: 0, virtual: true
+const makeVirtualPlayers = (count: number, offset: number): Score[] => Array.from({length: count}, (_, index) => ({
+  id: `virtual-${offset + index + 1}`, name: `가상 플레이어 ${offset + index + 1}`, points: 0, virtual: true
 }))
 
 function virtualAnswers(room: Room, answer: string) {
@@ -34,10 +34,11 @@ function virtualAnswers(room: Room, answer: string) {
     !room.hints.some(hint => browserSimilarity(hint.word, word) === 100))
     .map(word => ({word, relevance: Math.max(0, ...room.hints.map(hint => browserSimilarity(hint.word, word)))}))
     .sort((a, b) => b.relevance - a.relevance)
-  return room.scores.filter(score => score.virtual).map((score, index) => ({
+  const bots = room.scores.filter(score => score.virtual)
+  return bots.map((score, index) => ({
     id: score.id,
-    word: room.attempt === 3 && index === (room.round - 1) % virtualPlayers.length
-      ? answer : options[(index + (room.attempt - 1) * virtualPlayers.length) % options.length]?.word ?? '우산'
+    word: room.attempt === 3 && index === (room.round - 1) % bots.length
+      ? answer : options[(index + (room.attempt - 1) * bots.length) % options.length]?.word ?? '우산'
   }))
 }
 
@@ -66,6 +67,7 @@ export function BrowserClass() {
   const [submitted, setSubmitted] = useState(false)
   const [received, setReceived] = useState(0)
   const [name, setName] = useState('')
+  const [virtualInput, setVirtualInput] = useState('')
   const [word, setWord] = useState('')
   const [qr, setQr] = useState('')
   const [secret, setSecret] = useState('')
@@ -140,26 +142,36 @@ export function BrowserClass() {
     const key = await identity()
     await setDoc(doc(rosterPath(id), key), {name: value})
   }
-  async function update(patch: Partial<Room>, privatePatch?: {word: string; results: Result[]}) {
+  async function update(patch: Partial<Room> | ((current: Room) => Partial<Room>), privatePatch?: {word: string; results: Result[]}) {
     await runTransaction(db, async tx => {
       const ref = roomPath(id)
       const current = (await tx.get(ref)).data() as Room | undefined
       if (!room || current?.phase !== room.phase || current.round !== room.round || current.attempt !== room.attempt)
         throw Error('게임 단계가 바뀌었습니다. 화면을 확인하세요.')
-      tx.update(ref, patch)
+      tx.update(ref, typeof patch === 'function' ? patch(current) : patch)
       if (privatePatch) tx.set(secretPath(id), privatePatch)
     })
+  }
+  async function addVirtualPlayers() {
+    const count = Number(virtualInput)
+    await update(current => {
+      if (!Number.isInteger(count) || count < 1 || count + roster.length + current.scores.length > 100)
+        throw Error('추가할 수 있는 인원 범위 안에서 정수를 입력해 주세요.')
+      return {scores: [...current.scores, ...makeVirtualPlayers(count, current.scores.length)]}
+    })
+    setVirtualInput('')
   }
   async function startRound() {
     if (!room || !word.trim()) return
     const players: Score[] = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
       id: entry.id, name: entry.data().name as string, points: 0
     })) : room.scores
-    const scores = room.phase === 'lobby' ? [...players, ...room.scores.filter(player => player.virtual)] : players
-    if (!scores.length) throw Error('학생을 기다리거나 가상 플레이어를 추가해 주세요.')
-    if (scores.length > 100) throw Error('가상 플레이어를 포함해 최대 100명까지 참가할 수 있습니다.')
-    await update({...resetRound, scores, round: room.round + 1, phase: 'hint', deadline: Date.now() + phaseMs},
-      {word: word.trim(), results: []})
+    await update(current => {
+      const scores = current.phase === 'lobby' ? [...players, ...current.scores.filter(player => player.virtual)] : current.scores
+      if (!scores.length) throw Error('학생을 기다리거나 가상 플레이어를 추가해 주세요.')
+      if (scores.length > 100) throw Error('가상 플레이어를 포함해 최대 100명까지 참가할 수 있습니다.')
+      return {...resetRound, scores, round: current.round + 1, phase: 'hint', deadline: Date.now() + phaseMs}
+    }, {word: word.trim(), results: []})
     setWord('')
   }
   async function openGuess(hints = room?.hints ?? [], automaticHint = '') {
@@ -236,9 +248,16 @@ export function BrowserClass() {
       <h2>학생 입장{host && ` · ${roster.length}명`}</h2>
       {qr && <img src={qr} width={320} height={320} alt="학생 입장 QR"/>}
       <a href={href(id)}>학생 입장 주소</a>
-      {host && (virtualCount ? <p role="status">가상 플레이어 {virtualCount}명 참가 중</p> :
-        <button type="button" disabled={busy || roster.length > 100 - virtualPlayers.length}
-          onClick={() => void act(() => update({scores: virtualPlayers}))}>가상 플레이어 5명 추가하기</button>)}
+      {host && <>
+        {!!virtualCount && <p role="status">가상 플레이어 {virtualCount}명 참가 중</p>}
+        {roster.length + virtualCount < 100 && <form className="row" onSubmit={submit(addVirtualPlayers)}>
+          <label>추가할 가상 플레이어 수
+            <input type="number" min={1} max={100 - roster.length - virtualCount} step={1} required
+              value={virtualInput} onChange={event => setVirtualInput(event.target.value)}/>
+          </label>
+          <button disabled={busy}>가상 플레이어 추가하기</button>
+        </form>}
+      </>}
       <p>{roster.map(entry => entry.name).join(' · ')}</p>
     </section>}
     {!host && !watch && !player && mode !== 'host' && room.phase === 'lobby' && <section className="panel">
