@@ -22,6 +22,68 @@ service cloud.firestore {
         allow get: if admin();
       }
     }
+    // Browser-hosted games use an unlisted room ID. The public document contains
+    // only the display state. Raw submissions and the secret use separate paths.
+    match /browserRooms/{room} {
+      function signedIn() { return request.auth != null; }
+      function roomState() {
+        return get(/databases/$(database)/documents/browserRooms/$(room)).data;
+      }
+      function host() { return signedIn() && roomState().owner == request.auth.uid; }
+      function validState(d) {
+        return d.keys().hasAll(['owner', 'phase', 'round', 'attempt', 'deadline', 'hints', 'automaticHint',
+            'answer', 'scores', 'results', 'published']) &&
+          d.keys().hasOnly(['owner', 'phase', 'round', 'attempt', 'deadline', 'hints', 'automaticHint',
+            'answer', 'scores', 'results', 'published']) &&
+          d.owner is string && d.owner.size() <= 128 &&
+          d.phase in ['lobby', 'hint', 'guess', 'review', 'closed', 'finished'] &&
+          d.round is int && d.round >= 0 && d.round <= 100 &&
+          d.attempt is int && d.attempt >= 1 && d.attempt <= 3 &&
+          d.deadline is int && d.deadline >= 0 &&
+          d.hints is list && d.hints.size() <= 10 &&
+          d.automaticHint is string && d.automaticHint.size() <= 500 &&
+          d.answer is string && d.answer.size() <= 80 &&
+          (d.answer == '' || d.phase in ['closed', 'finished']) &&
+          d.scores is list && d.scores.size() <= 100 &&
+          d.results is list && d.results.size() <= 100 &&
+          d.published is bool && (d.published || d.results.size() == 0);
+      }
+      function validPlayer(d) {
+        return d.keys().hasOnly(['name']) && d.name is string && d.name.size() >= 1 && d.name.size() <= 40;
+      }
+      function validAnswer(d) {
+        return d.keys().hasOnly(['word', 'submittedAt']) && d.word is string &&
+          d.word.size() >= 1 && d.word.size() <= 80 && d.submittedAt == request.time;
+      }
+      function validSecret(d) {
+        return d.keys().hasOnly(['word', 'results']) && d.word is string &&
+          d.word.size() >= 1 && d.word.size() <= 80 && d.results is list && d.results.size() <= 100;
+      }
+      allow get: if true;
+      allow create: if signedIn() && validState(request.resource.data) &&
+        request.resource.data.owner == request.auth.uid && request.resource.data.phase == 'lobby' &&
+        request.resource.data.round == 0 && request.resource.data.scores.size() == 0;
+      allow update: if host() && validState(request.resource.data) &&
+        request.resource.data.owner == resource.data.owner;
+      match /players/{uid} {
+        allow get: if host() || signedIn() && request.auth.uid == uid;
+        allow list: if host();
+        allow create: if signedIn() && request.auth.uid == uid && roomState().phase == 'lobby' &&
+          roomState().owner != uid && validPlayer(request.resource.data);
+      }
+      match /private/answer {
+        allow get: if host();
+        allow create, update: if host() && validSecret(request.resource.data);
+      }
+      match /attempts/{attempt}/answers/{uid} {
+        allow get: if host() || signedIn() && request.auth.uid == uid;
+        allow list: if host();
+        allow create: if signedIn() && request.auth.uid == uid &&
+          exists(/databases/$(database)/documents/browserRooms/$(room)/players/$(uid)) &&
+          roomState().phase == 'guess' && attempt == string(roomState().round) + '-' + string(roomState().attempt) &&
+          request.time.toMillis() < roomState().deadline && validAnswer(request.resource.data);
+      }
+    }
     match /{path=**} {
       allow read, write: if false;
     }

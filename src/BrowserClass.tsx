@@ -1,0 +1,276 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
+import { collection, doc, getDocs, getDoc, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
+import QRCode from 'qrcode'
+import { auth, db } from './firebase'
+import { answerPool, browserAutomaticHint, browserSimilarity } from './browserVocabulary'
+
+const threshold = 65
+const phaseMs = 120000
+type Player = { id: string; name: string }
+type Score = Player & { points: number }
+type Hint = { word: string; score: number }
+type Result = { name: string; word: string; correct: boolean }
+type Room = {
+  owner: string
+  phase: 'lobby' | 'hint' | 'guess' | 'review' | 'closed' | 'finished'
+  round: number
+  attempt: number
+  deadline: number
+  hints: Hint[]
+  automaticHint: string
+  answer: string
+  scores: Score[]
+  results: Result[]
+  published: boolean
+}
+const resetRound = {attempt: 1, deadline: 0, hints: [], automaticHint: '', answer: '', results: [], published: false}
+const roomPath = (id: string) => doc(db, 'browserRooms', id)
+const secretPath = (id: string) => doc(db, 'browserRooms', id, 'private', 'answer')
+const rosterPath = (id: string) => collection(db, 'browserRooms', id, 'players')
+const answersPath = (id: string, attempt: string) => collection(db, 'browserRooms', id, 'attempts', attempt, 'answers')
+const attemptId = (room: Room) => `${room.round}-${room.attempt}`
+const href = (id: string, mode = 'join') => {
+  const url = new URL(location.pathname, location.origin)
+  url.searchParams.set('room', id)
+  if (mode !== 'join') url.searchParams.set('mode', mode)
+  return url.href
+}
+const errorText = (err: unknown) => err instanceof Error ? err.message : '다시 시도해 주세요.'
+
+export function BrowserClass() {
+  const query = new URLSearchParams(location.search)
+  const id = query.get('room')?.match(/^[a-zA-Z0-9_-]{16,64}$/)?.[0] ?? ''
+  const mode = query.get('mode')
+  const [uid, setUid] = useState('')
+  const [room, setRoom] = useState<Room>()
+  const [player, setPlayer] = useState<Player>()
+  const [roster, setRoster] = useState<Player[]>([])
+  const [submitted, setSubmitted] = useState(false)
+  const [received, setReceived] = useState(0)
+  const [name, setName] = useState('')
+  const [word, setWord] = useState('')
+  const [qr, setQr] = useState('')
+  const [secret, setSecret] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const host = mode === 'host' && !!uid && room?.owner === uid
+  const watch = mode === 'watch'
+  const currentAttempt = room && attemptId(room)
+  const participantIds = room?.scores.map(score => score.id).join(',') ?? ''
+
+  useEffect(() => onAuthStateChanged(auth, user => setUid(user?.uid ?? '')), [])
+  useEffect(() => {
+    if (!id) return
+    return onSnapshot(roomPath(id), snap => {
+      setRoom(snap.data() as Room | undefined)
+      if (!snap.exists()) setError('수업이 열리지 않았습니다. 학생 입장 링크를 확인하세요.')
+    }, err => setError(errorText(err)))
+  }, [id])
+  useEffect(() => {
+    if (!id || !uid || watch) return
+    return onSnapshot(doc(rosterPath(id), uid), snap => setPlayer(snap.exists() ? {id: uid, name: snap.data().name} : undefined),
+      err => setError(errorText(err)))
+  }, [id, uid, watch])
+  useEffect(() => {
+    if (!host) return
+    const stopRoster = onSnapshot(rosterPath(id), snap => setRoster(snap.docs.map(entry => ({id: entry.id, name: entry.data().name}))),
+      err => setError(errorText(err)))
+    const stopSecret = onSnapshot(secretPath(id), snap => setSecret(snap.data()?.word ?? ''), err => setError(errorText(err)))
+    return () => { stopRoster(); stopSecret() }
+  }, [host, id])
+  useEffect(() => {
+    if (id && (host || watch)) void QRCode.toDataURL(href(id), {width: 420, margin: 4}).then(setQr).catch(err => setError(errorText(err)))
+  }, [host, watch, id])
+  useEffect(() => {
+    setSubmitted(false)
+    setReceived(0)
+    if (!currentAttempt || !uid || watch) return
+    const ref = answersPath(id, currentAttempt)
+    if (host) {
+      const eligible = new Set(participantIds.split(','))
+      return onSnapshot(ref, snap => setReceived(snap.docs.filter(entry => eligible.has(entry.id)).length), err => setError(errorText(err)))
+    }
+    return onSnapshot(doc(ref, uid), snap => setSubmitted(snap.exists()), err => setError(errorText(err)))
+  }, [currentAttempt, host, id, participantIds, uid, watch])
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [])
+
+  async function act(operation: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await operation() } catch (err) { setError(errorText(err)) } finally { setBusy(false) }
+  }
+  async function identity() {
+    return auth.currentUser?.uid ?? (await signInAnonymously(auth)).user.uid
+  }
+  async function create() {
+    const owner = await identity()
+    const ref = doc(collection(db, 'browserRooms'))
+    await setDoc(ref, {owner, phase: 'lobby', round: 0, scores: [], ...resetRound})
+    localStorage.setItem('matsci-browser-room', ref.id)
+    location.assign(href(ref.id, 'host'))
+  }
+  async function join() {
+    const value = name.trim()
+    if (!value) return
+    const key = await identity()
+    await setDoc(doc(rosterPath(id), key), {name: value})
+  }
+  async function update(patch: Partial<Room>, privatePatch?: {word: string; results: Result[]}) {
+    await runTransaction(db, async tx => {
+      const ref = roomPath(id)
+      const current = (await tx.get(ref)).data() as Room | undefined
+      if (!room || current?.phase !== room.phase || current.round !== room.round || current.attempt !== room.attempt)
+        throw Error('게임 단계가 바뀌었습니다. 화면을 확인하세요.')
+      tx.update(ref, patch)
+      if (privatePatch) tx.set(secretPath(id), privatePatch)
+    })
+  }
+  async function startRound() {
+    if (!room || !word.trim()) return
+    const players = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
+      id: entry.id, name: entry.data().name as string, points: 0
+    })) : room.scores
+    if (!players.length) throw Error('학생이 입장하면 시작할 수 있습니다.')
+    if (players.length > 100) throw Error('한 수업의 최대 참가 인원은 100명입니다.')
+    await update({...resetRound, scores: players, round: room.round + 1, phase: 'hint', deadline: Date.now() + phaseMs},
+      {word: word.trim(), results: []})
+    setWord('')
+  }
+  async function openGuess(hints = room?.hints ?? [], automaticHint = '') {
+    await update({hints, automaticHint, phase: 'guess', deadline: Date.now() + phaseMs})
+  }
+  async function hint() {
+    if (!room || !secret || now >= room.deadline) return
+    const guess = word.trim()
+    const score = browserSimilarity(secret, guess)
+    if (score === 100 || room.hints.some(entry => browserSimilarity(entry.word, guess) === 100))
+      throw Error('정답과 같은 단어나 이미 사용한 힌트는 제출할 수 없습니다.')
+    const hints = [...room.hints, {word: guess, score}]
+    if (score >= threshold || hints.length === 10) await openGuess(hints, score < threshold ? browserAutomaticHint(secret) : '')
+    else await update({hints})
+    setWord('')
+  }
+  async function guess() {
+    if (!room || !uid || !currentAttempt || submitted) return
+    const value = word.trim()
+    if (room.hints.some(entry => browserSimilarity(entry.word, value) === 100)) throw Error('공개된 힌트와 같은 단어입니다.')
+    await setDoc(doc(answersPath(id, currentAttempt), uid), {word: value, submittedAt: serverTimestamp()})
+    setWord('')
+  }
+  async function closeAttempt() {
+    if (!room || !currentAttempt) return
+    const people = new Map(room.scores.map(score => [score.id, score.name]))
+    const docs = (await getDocs(answersPath(id, currentAttempt))).docs.filter(entry => people.has(entry.id))
+    if (docs.length < room.scores.length && Date.now() < room.deadline) throw Error('전체 답안 제출 또는 제한 시간 종료를 기다려 주세요.')
+    const answer = (await getDoc(secretPath(id))).data()?.word
+    if (!answer) throw Error('출제 정답을 불러오지 못했습니다.')
+    const correctIds = new Set<string>()
+    const results = docs.map(entry => {
+      const value = entry.data().word as string
+      const correct = browserSimilarity(answer, value) >= threshold
+      if (correct) correctIds.add(entry.id)
+      return {name: people.get(entry.id)!, word: value, correct}
+    })
+    const solved = correctIds.size > 0
+    await update({
+      phase: solved || room.attempt === 3 ? 'closed' : 'review', deadline: 0, results: [], published: false,
+      answer: solved ? answer : '', scores: room.scores.map(score => ({
+        ...score, points: score.points + (correctIds.has(score.id) ? 4 - room.attempt : 0)
+      }))
+    }, {word: answer, results})
+  }
+  async function publishAnswers() {
+    const results = (await getDoc(secretPath(id))).data()?.results as Result[] | undefined
+    await update({published: true, results: results ?? []})
+  }
+  const submit = (operation: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void act(operation) }
+  const seconds = Math.max(0, Math.ceil(((room?.deadline ?? 0) - now) / 1000))
+  const canGuess = room?.phase === 'guess' && room.scores.some(score => score.id === uid) && !submitted && seconds > 0
+  const candidate = () => {
+    const options = answerPool.filter(value => value !== word)
+    setWord(options[Math.floor(Math.random() * options.length)])
+  }
+
+  const previousRoom = localStorage.getItem('matsci-browser-room')
+  if (!id) return <main className="app stack entrance"><h1>MATSCI HIDDEN WORD</h1>
+    <section className="panel stack"><h2>수업 게임</h2>
+      <button className="primary" disabled={busy} onClick={() => void act(create)}>게임 열기</button>
+      {previousRoom && <a href={href(previousRoom, 'host')}>이전 게임 이어 열기</a>}
+      <p>학생은 진행자가 보여주는 QR을 스캔해 입장하세요.</p>
+      {error && <p role="alert" className="notice">{error}</p>}
+    </section></main>
+
+  if (!room) return <main className="app stack"><p role="status">{error || '수업에 연결하는 중입니다.'}</p></main>
+
+  return <main className={watch ? 'app projector stack' : 'app stack'}>
+    <h1>MATSCI HIDDEN WORD</h1>
+    {mode === 'host' && uid && !host && <p role="alert">이 수업을 연 브라우저에서 진행할 수 있습니다.</p>}
+    {(host || watch) && room.phase === 'lobby' && <section className="panel stack">
+      <h2>학생 입장{host && ` · ${roster.length}명`}</h2>
+      {qr && <img src={qr} width={320} height={320} alt="학생 입장 QR"/>}
+      <a href={href(id)}>학생 입장 주소</a>
+      {host && <a href={href(id, 'watch')} target="_blank" rel="noreferrer">공용 전광판 열기</a>}
+      <p>{roster.map(entry => entry.name).join(' · ')}</p>
+    </section>}
+    {!host && !watch && !player && mode !== 'host' && room.phase === 'lobby' && <section className="panel">
+      <h2>학생 입장</h2>
+      <form className="row" onSubmit={submit(join)}>
+        <label>이름<input required value={name} maxLength={40} onChange={event => setName(event.target.value)}/></label>
+        <button className="primary" disabled={busy}>입장</button>
+      </form>
+    </section>}
+    {player && !host && <p>{player.name} 님 · {room.phase === 'lobby' ? '게임 시작 대기 중' : '개인 참가'}</p>}
+    {host && (room.phase === 'lobby' || room.phase === 'closed') && <section className="panel stack">
+      <h2>출제 단어</h2>
+      <form className="row" onSubmit={submit(startRound)}>
+        <label>정답 단어<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
+        <button type="button" onClick={candidate}>후보 추천</button>
+        <button className="primary" disabled={busy || !word.trim() || room.phase === 'lobby' && !roster.length}>
+          {room.phase === 'lobby' ? '게임 시작하기' : '다음 문제 시작'}
+        </button>
+      </form>
+      {room.phase === 'closed' && <button disabled={busy} onClick={() => void act(() => update({phase: 'finished'}))}>게임 종료</button>}
+    </section>}
+    {room.round > 0 && <section className="panel stack">
+      <h2>{room.round}번째 문제 · {room.phase === 'hint' ? '힌트 제시' : room.phase === 'guess' ? `${room.attempt}차 추리` : room.phase === 'finished' ? '최종 결과' : '제출 마감'}</h2>
+      {room.deadline > 0 && <p>{seconds}초 남음</p>}
+      {room.hints.map(entry => <p key={entry.word}>{entry.word} · {entry.score}%</p>)}
+      {room.automaticHint && <p>자동 힌트 · {room.automaticHint}</p>}
+      {room.phase === 'hint' && room.hints.length > 0 && <p role="status">힌트가 65%에 미달했습니다. 다른 힌트를 제출해 주세요.</p>}
+      {host && room.phase === 'hint' && <form className="row" onSubmit={submit(hint)}>
+        <label>공개할 힌트<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
+        <button className="primary" disabled={busy || !seconds || !word.trim()}>힌트 제출</button>
+        {!seconds && <button type="button" disabled={busy} onClick={() => void act(() => openGuess())}>추리 시작</button>}
+      </form>}
+      {canGuess && !watch && <form className="row" onSubmit={submit(guess)}>
+        <label>답안<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
+        <button className="primary" disabled={busy}>답안 제출</button>
+      </form>}
+      {room.phase === 'guess' && submitted && !host && <p role="status">답안을 제출했습니다.</p>}
+      {host && room.phase === 'guess' && <>
+        <p>답안 {received} / {room.scores.length}명</p>
+        <button className="primary" disabled={busy || seconds > 0 && received < room.scores.length} onClick={() => void act(closeAttempt)}>이번 차수 마감</button>
+      </>}
+      {host && (room.phase === 'review' || room.phase === 'closed') && !room.published && <button disabled={busy}
+        onClick={() => void act(publishAnswers)}>답안 보기</button>}
+      {room.published && <ul>{room.results.map((result, index) => <li key={index}>{result.name} · {result.word} · {result.correct ? '정답' : '오답'}</li>)}</ul>}
+      {room.answer && <p>공개 정답 · <strong>{room.answer}</strong></p>}
+      {room.phase === 'review' && <>
+        <p>이번 차수에서 맞힌 사람이 없습니다.</p>
+        {host && <button className="primary" disabled={busy} onClick={() => void act(() => update({
+          phase: 'guess', attempt: room.attempt + 1, deadline: Date.now() + phaseMs, results: [], published: false
+        }))}>{room.attempt + 1}차 추리 시작</button>}
+      </>}
+    </section>}
+    {room.scores.length > 0 && <section className="panel"><h2>점수</h2>
+      <ol>{[...room.scores].sort((a, b) => b.points - a.points).map(score => <li key={score.id}>{score.name} · {score.points}점</li>)}</ol>
+    </section>}
+    {error && <p role="alert" className="notice">{error}</p>}
+  </main>
+}

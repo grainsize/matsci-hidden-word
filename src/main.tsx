@@ -7,6 +7,7 @@ import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
 import type { Control, Guess, Hint, Live, Member, Room, Round, Rules, Scores, State } from './types'
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
+import { BrowserClass } from './BrowserClass'
 
 import practiceExamples from '../functions/practice-examples.json'
 
@@ -872,4 +873,6 @@ function App() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>)
+const page = new URLSearchParams(location.search)
+const browserClass = page.has('room') || (!page.has('watch') && ['', '#/'].includes(location.hash))
+createRoot(document.getElementById('root')!).render(<StrictMode>{browserClass ? <BrowserClass/> : <App/>}</StrictMode>)
