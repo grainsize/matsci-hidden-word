@@ -43,7 +43,7 @@ const adminOnly = req => {
   if (req.auth?.token.admin !== true) reject('교수자 인증이 필요합니다.', 'permission-denied');
 };
 const data = snapshot => snapshot.data();
-const view = member => ({name: member.name, id: member.id, uid: member.uid || null, seen: member.seen || 0});
+const view = member => ({name: member.name, id: member.id, uid: member.uid || null, seen: member.seen || 0, ...(member.virtual ? {virtual: true} : {})});
 const teamView = (settings, roster, team, previous = {}) => ({
   ...previous, team, leader: settings.leaders[team] || null,
   roster: roster.filter(member => member.team === team).map(view)
@@ -177,10 +177,10 @@ async function create(req) {
     Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) =>
       index === 0 && team === '1' ? demoName
         : `테스트 ${team}-${index + 1}`))} : req.data.roster;
-  if (rehearsal) groupFile = {groups: teams.map(team => [{
-    name: team === rehearsalTeam ? '성효경' : `가상 ${team}조`,
-    studentNumber: team === rehearsalTeam ? '11111111' : team.padStart(8, '0')
-  }])};
+  if (rehearsal) groupFile = {groups: teams.map(team => Array.from({length: Number(team) < 8 ? 7 : 6}, (_, index) =>
+    team === rehearsalTeam && index === 1 ? {name: '성효경', studentNumber: '11111111'}
+      : {name: `가상 ${team}조 ${index + 1}번`, studentNumber: `${team.padStart(2, '0')}${String(index + 1).padStart(6, '0')}`}
+  ))};
   if (local && !demo) reject('로컬 테스트 환경에서는 가상 학생만 사용할 수 있습니다.');
   const source = !demo && req.data.reuseRoster === true ? await existingClass(req.data.preferred) : null;
   const previous = source ? (await references(source.id).roster.get()).data()?.members : null;
@@ -191,9 +191,19 @@ async function create(req) {
   }
   const roster = reuse ? previous.map(({id, name, key, team, studentNumberHash}) =>
     ({id, name, key, team, studentNumberHash})) : readRoster(groupFile, demo && !rehearsal);
+  if (rehearsal) {
+    for (const student of roster) {
+      if (student.name !== '성효경') student.virtual = true;
+    }
+  }
   const id = randomBytes(8).toString('hex');
   const r = references(id);
   const settings = {rules: {...defaults}, selected: {}, leaders: {}, archive: [], engine: version};
+  if (rehearsal) {
+    settings.leaders = Object.fromEntries(teams.map(team => [
+      team, roster.find(student => student.team === team && student.virtual).id
+    ]));
+  }
   const batch = db.batch();
   batch.create(r.session, {...fresh(Date.now() + 1000 * defaults.stageSeconds[0], demo),
     ...(rehearsal ? {rehearsal: true} : {})
@@ -356,7 +366,7 @@ async function command(req) {
     const round = state.round;
     if (!round || p.round !== round.key || round.closed || round.hintClosed) reject('힌트를 제출할 수 없습니다.');
     if (state.stage === 2) adminOnly(req);
-    else if ((state.stage !== 4 || !member || round.host !== member.team || settings.leaders[member.team] !== uid))
+    else if ((state.rehearsal || state.stage !== 4 || !member || round.host !== member.team || settings.leaders[member.team] !== uid))
       reject('출제 조장만 힌트를 제출할 수 있습니다.', 'permission-denied');
     const answer = concept(live.answer, words);
     const hint = concept(short(p.word), words);
@@ -385,7 +395,7 @@ async function command(req) {
     }
   }
 
-  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','startNextAttempt','publishEntry','backStage','startMain','rehearsalHint','rehearsalGuesses']);
+  const controls = new Set(['stage','next','pause','close','settings','leader','resetMember','points','reset','extendSelection','startGuessing','startNextAttempt','publishEntry','backStage','startMain','rehearsalHint','rehearsalGuesses','rehearsalChoose']);
   if (controls.has(action)) adminOnly(req);
   if (!controls.has(action) && !['join','leave','ping','ready','vote','choose','suggest','guess','hint'].includes(action))
     reject('지원하지 않는 요청입니다.', 'invalid-argument');
@@ -396,7 +406,7 @@ async function command(req) {
     const words = dict?.words || seed;
     const time = Date.now();
     const team = member?.team;
-    const isLeader = team && config.leaders[team] === uid;
+    const isLeader = !state.rehearsal && team && config.leaders[team] === uid;
     const currentRound = state.round;
     const activeRound = currentRound && !currentRound.closed && !currentRound.awaitingNext && !state.paused && time < state.deadline;
     const finish = () => finishRound(tx, r, state, config, live);
@@ -417,7 +427,7 @@ async function command(req) {
         : action === 'join' && roster.members.find(entry => entry.key === normalize(short(p.name, 40)));
       const number = studentNumber(p.studentNumber);
       if (!student || !member && (state.stage === 5 ||
-        state.rehearsal && student.team !== rehearsalTeam ||
+        state.rehearsal && (student.virtual || student.name !== '성효경' || student.team !== rehearsalTeam) ||
         (!state.demo || state.rehearsal) &&
         (!validStudentNumber(number) ||
           student.studentNumberHash !== digest(`${student.id}:${number}`))))
@@ -459,7 +469,10 @@ async function command(req) {
         reject('접속한 학생을 선택하세요.');
       }
       if (action === 'leave' && profile.uid !== uid) reject('본인 접속만 종료할 수 있습니다.', 'permission-denied');
-      if (action === 'leader') room.leader = profile.uid;
+      if (action === 'leader') {
+        if (state.rehearsal) reject('예행연습에서는 가상 조장이 제출합니다.');
+        room.leader = profile.uid;
+      }
       else {
         tx.delete(r.member(profile.uid));
         if (room.votes) delete room.votes[profile.uid];
@@ -489,7 +502,9 @@ async function command(req) {
       const selected = state.rehearsal && room.team !== rehearsalTeam ? candidates[0] : null;
       if (selected) config.selected[room.team] = selected;
       tx.set(r.team(room.team), {
-        team: room.team, roster: room.roster, leader: room.leader, candidates, votes: {},
+        team: room.team, roster: room.roster, leader: room.leader, candidates,
+        votes: Object.fromEntries(room.roster.filter(student => student.virtual)
+          .map((student, index) => [student.id, candidates[index % candidates.length].id])),
         ...(selected ? {selected} : {})
       });
     }
@@ -560,7 +575,7 @@ async function command(req) {
       const answer = concept(live.answer, words);
       const used = new Set([answer.key, ...currentRound.hints.map(hint => concept(hint.word, words).key)]);
       const options = words.filter(word => !word.eligible && !used.has(concept(word.ko, words).key));
-      const bots = teams.filter(group => group !== rehearsalTeam && group !== currentRound.host);
+      const bots = teams.filter(group => group !== currentRound.host);
       bots.forEach((group, index) => {
         const correct = currentRound.attempt === 3 && index === 0;
         const fallback = options[(index + (currentRound.attempt - 1) * bots.length) % options.length]?.ko ?? '우산';
@@ -570,7 +585,7 @@ async function command(req) {
     if (action === 'rehearsalHint' || action === 'rehearsalGuesses') {
       if (!state.rehearsal || !activeRound || state.stage !== 4 || currentRound.key !== p.round ||
           currentRound.attempt !== p.attempt) reject('현재 예행연습 차수를 확인하세요.');
-      if (action === 'rehearsalHint' && currentRound.host !== rehearsalTeam && currentRound.phase === 'hint') {
+      if (action === 'rehearsalHint' && currentRound.phase === 'hint') {
         const answer = concept(live.answer, words);
         const clue = words.map(word => ({
           word: word.ko, score: knownScore(answer, concept(word.ko, words))
@@ -579,7 +594,7 @@ async function command(req) {
         else currentRound.automaticHint = automaticHint(live.answer, words);
         startGuessing(state, config.rules, time);
         tx.set(r.session, state);
-      } else if (action === 'rehearsalGuesses' && currentRound.host === rehearsalTeam && currentRound.phase === 'guess') {
+      } else if (action === 'rehearsalGuesses' && currentRound.phase === 'guess') {
         submitVirtualGuesses();
         if (resolveAttempt(state, live, config.rules, time)) finish();
         else tx.set(r.session, state);
@@ -656,8 +671,7 @@ async function command(req) {
         state.round = null;
         tx.set(r.session, state);
       } else if (target === 4) {
-        if (state.rehearsal && !config.leaders[rehearsalTeam]) reject('성효경이 예행연습에 접속해야 합니다.');
-        const participating = state.rehearsal ? [rehearsalTeam, ...teams.filter(team => team !== rehearsalTeam)]
+        const participating = state.rehearsal ? teams
           : teams.filter(team => config.leaders[team]);
         if (participating.length < 2) reject('두 조 이상 접속하면 게임을 시작할 수 있습니다.');
         if (participating.some(team => !config.selected[team]))
@@ -666,13 +680,9 @@ async function command(req) {
         state.totalRounds = participating.length;
         state.scoring = 'classroom';
         config.hostTeams = participating;
-        if (state.rehearsal) {
-          state.gameMode = 'main';
-          tx.set(r.control, config);
-          open(1, config.selected[rehearsalTeam].ko);
-          return {ok: true};
-        }
         const rooms = (await tx.getAll(...participating.map(r.team))).map(data);
+        if (state.rehearsal && !rooms.find(room => room.team === rehearsalTeam).roster.some(student => student.uid))
+          reject('성효경이 예행연습에 접속해야 합니다.');
         config.practiceAnswers = {};
         for (const room of rooms) {
           const selectedId = config.selected[room.team].id;
@@ -686,6 +696,21 @@ async function command(req) {
         open(1, config.practiceAnswers[participating[0]].ko);
       }
       else tx.set(r.session, state);
+      return {ok: true};
+    }
+    if (action === 'rehearsalChoose') {
+      if (!state.rehearsal || state.stage !== 3 || state.paused || time >= state.deadline || config.selected[rehearsalTeam])
+        reject('예행연습 출제 단어를 확정할 수 없습니다.');
+      const room = (await tx.get(r.team(rehearsalTeam))).data();
+      const student = room.roster.find(entry => !entry.virtual && entry.uid);
+      if (!student || !room.votes[student.uid]) reject('8조 조원이 먼저 투표해야 합니다.');
+      const votes = Object.values(room.votes);
+      const choice = room.candidates.reduce((best, word) =>
+        votes.filter(id => id === word.id).length > votes.filter(id => id === best.id).length ? word : best);
+      room.selected = choice;
+      config.selected[rehearsalTeam] = choice;
+      tx.set(r.team(rehearsalTeam), room);
+      tx.set(r.control, config);
       return {ok: true};
     }
     if (action === 'vote' || action === 'choose') {
@@ -745,7 +770,6 @@ async function command(req) {
       if (evaluatedGuess?.key !== currentRound.key || evaluatedGuess.answer !== live.answer)
         reject('라운드 상태가 바뀌었습니다. 답안을 다시 제출해 주세요.');
       recordAttemptGuess(state, live, team, input, evaluatedGuess.correct, time);
-      if (state.rehearsal) submitVirtualGuesses();
       const result = {received: true};
       live.requests[requestId] = result;
       if (currentRound.submitted.length === (state.participatingTeams ?? teams).length - 1 && resolveAttempt(state, live, config.rules, time))

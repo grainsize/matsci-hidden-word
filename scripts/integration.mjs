@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import vocabulary from '../functions/vocabulary.cjs'
-import engine from '../functions/engine.cjs'
 
 const host = process.env.MATSCI_EMULATOR_HOST || '127.0.0.1'
 const commandUrl = process.env.MATSCI_COMMAND_URL || `http://${host}:5001/demo-matsci/asia-northeast3/command`
@@ -303,33 +301,47 @@ assert.equal((await rehearsalState()).stage, 0)
 assert.equal(doc(await read(`sessions/${rehearsal.id}/members/${rehearsalPlayer.localId}`, rehearsalPlayer.idToken)).team, '8')
 await rehearsalStudent('stage', {stage: 3}, 'PERMISSION_DENIED')
 await rehearsalAdmin('stage', {stage: 3})
-const team8 = doc(await read(`sessions/${rehearsal.id}/teams/8`, rehearsalPlayer.idToken))
+const rehearsalTeam = team => read(`sessions/${rehearsal.id}/teams/${team}`, team === '8' ? rehearsalPlayer.idToken : adminToken).then(doc)
+const team8 = await rehearsalTeam('8')
+assert.notEqual(team8.leader, rehearsalPlayer.localId)
+assert(team8.roster.some(member => member.virtual && member.id === team8.leader))
+assert.equal(team8.roster.filter(member => member.virtual).length, 5)
+assert.equal((await rehearsalTeam('1')).roster.filter(member => member.virtual).length, 7)
 const answer8 = team8.candidates[0]
 await rehearsalStudent('vote', {word: answer8.id})
-await rehearsalStudent('choose', {word: answer8.id})
+await rehearsalStudent('choose', {word: answer8.id}, 'PERMISSION_DENIED')
+await rehearsalAdmin('rehearsalChoose')
+assert.equal((await rehearsalTeam('8')).selected.id, answer8.id)
 await rehearsalAdmin('stage', {stage: 4})
 let rehearsalRound = (await rehearsalState()).round
-assert.equal(rehearsalRound.host, '8')
-const clue8 = vocabulary.seed.find(word => {
-  const score = engine.knownScore(vocabulary.concept(answer8.ko, vocabulary.seed), vocabulary.concept(word.ko, vocabulary.seed))
-  return score >= 65 && score < 100
-})
-await rehearsalStudent('hint', {round: rehearsalRound.key, word: clue8.ko})
+assert.equal(rehearsalRound.host, '1')
+assert.equal((await rehearsalState()).gameMode, 'practice')
 const rehearsalTurn = (action, error) => rehearsalAdmin(action, {round: rehearsalRound.key, attempt: rehearsalRound.attempt}, error)
+await rehearsalTurn('rehearsalHint')
+await rehearsalStudent('guess', {round: rehearsalRound.key, attempt: 1, requestId: randomUUID(), word: '우산'}, 'PERMISSION_DENIED')
 await rehearsalTurn('rehearsalGuesses')
 assert((await rehearsalState()).round.awaitingNext)
 const rehearsalLive = () => read(`sessions/${rehearsal.id}/private/live`, adminToken).then(doc)
-assert.equal((await rehearsalLive()).guesses.length, 9)
+const rehearsalGuesses = (await rehearsalLive()).guesses
+assert.equal(rehearsalGuesses.length, 9)
+assert(rehearsalGuesses.some(guess => guess.team === '8'))
 await rehearsalTurn('startNextAttempt')
 assert.equal((await rehearsalState()).round.attempt, 2)
 await rehearsalAdmin('close')
-await rehearsalAdmin('next')
-rehearsalRound = (await rehearsalState()).round
-assert.equal(rehearsalRound.host, '1')
-await rehearsalTurn('rehearsalHint')
-await rehearsalStudent('guess', {
-  round: rehearsalRound.key, attempt: 1, requestId: randomUUID(), word: (await rehearsalLive()).answer
-})
-assert.deepEqual((await rehearsalState()).round.solved, ['8'])
+for (let number = 2; number <= 10; number++) {
+  await rehearsalAdmin('next')
+  rehearsalRound = (await rehearsalState()).round
+  if (number === 8) {
+    assert.equal(rehearsalRound.host, '8')
+    await rehearsalStudent('hint', {round: rehearsalRound.key, word:'우산'}, 'PERMISSION_DENIED')
+    await rehearsalTurn('rehearsalHint')
+    await rehearsalTurn('rehearsalGuesses')
+    assert(!(await rehearsalLive()).guesses.some(guess => guess.team === '8'))
+  }
+  await rehearsalAdmin('close')
+}
+await rehearsalAdmin('startMain')
+assert.equal((await rehearsalState()).gameMode, 'main')
+assert.equal((await rehearsalState()).round.number, 1)
 await rehearsalAdmin('delete')
 console.log('Firestore read boundaries, individual practice and stage rollback, four candidates per team, practice and randomized main turns with the connected groups, simultaneous scoring, export, reset, and delete passed')

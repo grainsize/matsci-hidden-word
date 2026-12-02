@@ -145,8 +145,8 @@ function Arena({state, now, answer, display = false, showRanking = true}: {state
 
 function Lobby({member, room, user, now}: {member: Member; room: Room; user: User; now: number}) {
   return <Panel title={`TEAM ${member.team.padStart(2, '0')}`}><p className="muted">{member.name} 님 · {room.leader === user.uid ? '조장' : '조원'}</p>
-    <ul className="roster">{room.roster.map(student => <li key={student.id}><span>{student.name}{student.uid && student.uid === room.leader && <small>조장</small>}</span>
-      <span className={student.uid && now - (student.seen || 0) < 70000 ? 'online' : 'muted'}>{student.uid && now - (student.seen || 0) < 70000 ? '접속 중' : '미접속'}</span></li>)}</ul>
+    <ul className="roster">{room.roster.map(student => <li key={student.id}><span>{student.name}{(student.uid === room.leader && !!student.uid || student.virtual && student.id === room.leader) && <small>조장</small>}</span>
+      <span className={student.virtual || student.uid && now - (student.seen || 0) < 70000 ? 'online' : 'muted'}>{student.virtual ? '가상 접속 중' : student.uid && now - (student.seen || 0) < 70000 ? '접속 중' : '미접속'}</span></li>)}</ul>
   </Panel>
 }
 
@@ -478,7 +478,7 @@ function AdminHome({id}: {id: string}) {
       </details>}
     </Panel>}
     <Panel title="8조 예행연습">
-      <p>학생 입장 화면에서 8조로 접속하고 이 전광판에서 본게임을 시작합니다.</p>
+      <p>학생 입장 화면에 8조 일반 조원으로 접속합니다. 전광판에서 가상 조장의 확정·제출을 진행합니다.</p>
       <button disabled={action.pending} onClick={async () => {
         const result = await action.run<{id: string}>('create', {rehearsal: true})
         if (result) location.hash = href('display', result.id)
@@ -654,13 +654,13 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   const nextStage = state.stage === 1 || state.stage === 2 ? 3 : state.stage + 1
   const canAdvance = state.stage < 5 && (!round || round.closed) && (state.stage !== 4 || round?.number === (state.totalRounds ?? 10))
     && (state.stage !== 3 || joinedTeams.length >= 2 && selectedTeams.length === joinedTeams.length
-      && (!state.rehearsal || !!control.leaders['8']))
+      && (!state.rehearsal || roster.some(member => member.team === '8' && !!member.uid)))
   const practiceComplete = state.stage === 4 && state.gameMode === 'practice' && canAdvance
   return <div className="columns"><div className="stack">
     <Panel title={state.rehearsal ? '8조 예행연습 · 게임 진행' : '게임 진행'}>
-      <ol className="stage-strip" aria-label="진행 단계">{[0,1,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 1 && state.stage === 2 ? 'step' : undefined}>{index === 4 ? state.stage === 4 ? gameTitle(state) : state.rehearsal ? '본게임' : '연습 게임 · 본게임' : stages[index]}</li>)}</ol>
+      <ol className="stage-strip" aria-label="진행 단계">{[0,1,3,4,5].map(index => <li key={index} aria-current={index === state.stage || index === 1 && state.stage === 2 ? 'step' : undefined}>{index === 4 ? state.stage === 4 ? gameTitle(state) : '연습 게임 · 본게임' : stages[index]}</li>)}</ol>
       <div className="row">
-        {canAdvance && <button className="primary" disabled={action.pending} onClick={()=>practiceComplete ? action.run('startMain') : action.run('stage',{stage:nextStage})}>{practiceComplete ? '본게임' : nextStage === 4 && !state.rehearsal ? '연습 게임' : stages[nextStage]} 시작</button>}
+        {canAdvance && <button className="primary" disabled={action.pending} onClick={()=>practiceComplete ? action.run('startMain') : action.run('stage',{stage:nextStage})}>{practiceComplete ? '본게임' : nextStage === 4 ? '연습 게임' : stages[nextStage]} 시작</button>}
         {(state.stage === 3 || state.stage === 4) && <button type="button" disabled={action.pending} onClick={() => {
           const message = state.stage === 3
             ? '후보와 투표를 초기화하고 개인 연습으로 돌아갈까요?'
@@ -673,10 +673,10 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
         }}>대기실로 돌아가기</button>}
         {state.stage < 5 && !round?.closed && !round?.awaitingNext && <button disabled={action.pending} onClick={()=>action.run('pause')}>{state.paused?'재개':'일시정지'}</button>}
         {state.rehearsal && state.stage === 4 && round && !round.closed && !round.awaitingNext && !state.paused && now < round.deadline &&
-          (round.host === '8' ? round.phase === 'guess' : round.phase === 'hint') &&
+          round.phase &&
           <button className="primary" disabled={action.pending} onClick={() => void action.run(
-            round.host === '8' ? 'rehearsalGuesses' : 'rehearsalHint', {round: round.key, attempt: round.attempt}
-          )}>{round.host === '8' ? '가상 조 답안 받기' : '가상 조 힌트 받기'}</button>}
+            round.phase === 'hint' ? 'rehearsalHint' : 'rehearsalGuesses', {round: round.key, attempt: round.attempt}
+          )}>{round.phase === 'hint' ? '가상 조장 힌트 제출' : '가상 조장 답안 제출'}</button>}
         {round?.awaitingNext && <button className="primary" disabled={action.pending}
           onClick={() => void action.run('startNextAttempt', {round: round.key, attempt: round.attempt})}>
           {(round.attempt ?? 1) + 1}차 추리 시작
@@ -685,6 +685,8 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
         {state.stage===4 && round?.closed && round.number < (state.totalRounds ?? 10) && <button className="primary" disabled={action.pending} onClick={()=>action.run('next')}>다음 조 출제</button>}
       </div>
       <Notice message={action.error}/>
+      {state.rehearsal && state.stage === 3 && !control.selected['8'] &&
+        <button disabled={action.pending || state.paused} onClick={() => void action.run('rehearsalChoose')}>8조 가상 조장 확정</button>}
       {state.stage === 3 && <div className="row"><p>{selectedTeams.length} / {joinedTeams.length}개 {state.rehearsal ? '참가' : '접속'} 조 확정{joinedTeams.length < 2 && ' · 두 조 이상 접속하면 시작할 수 있습니다.'}</p><button disabled={action.pending || state.paused} onClick={()=>action.run('extendSelection')}>선택 시간 1분 연장</button></div>}
       {state.stage >= 3 && <details><summary>본게임 조별 확정 정답 확인</summary><ul className="roster">{teams.map(team=><li key={team}><b>{teamLabel(team)}</b><span>{control.selected[team]?.ko || '미확정'}</span></li>)}</ul></details>}
     </Panel>
@@ -695,9 +697,9 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
 
     <Panel title="접속 현황"><div className="team-grid">{teams.map(team=>{
       const people = roster.filter(m=>m.team===team)
-      return <details key={team}><summary>{teamLabel(team)} · {people.filter(m=>now-(m.seen||0)<70000).length}/{people.length}명</summary>
-        <ul className="roster">{people.map(m=><li key={m.id}><span>{m.name} {m.uid && control.leaders[team]===m.uid && <small>조장</small>}</span>
-          <div className="row">{m.uid && <button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button>}<button disabled={action.pending || !m.uid} title={!m.uid ? '아직 접속하지 않은 학생입니다.' : undefined} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div></li>)}</ul></details>
+      return <details key={team}><summary>{teamLabel(team)} · {people.filter(m=>m.virtual || now-(m.seen||0)<70000).length}/{people.length}명</summary>
+        <ul className="roster">{people.map(m=><li key={m.id}><span>{m.name} {(m.uid && control.leaders[team] === m.uid || m.virtual && control.leaders[team] === m.id) && <small>조장</small>}</span>
+          <div className="row">{m.uid && !state.rehearsal && <button disabled={action.pending} onClick={()=>action.run('leader',{student:m.id})}>조장 지정</button>}<button disabled={action.pending || !m.uid} title={!m.uid ? '아직 접속하지 않은 학생입니다.' : undefined} onClick={()=>action.run('resetMember',{student:m.id})}>접속 초기화</button></div></li>)}</ul></details>
     })}</div></Panel>
   </div><aside className="stack">
     <Shares id={id} open={state.stage < 5 && !state.pairedRehearsal && !state.rehearsal}/>
