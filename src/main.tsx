@@ -375,7 +375,10 @@ function Student({id, user, state, now}: {id: string; user: User | null; state: 
 
 const macAdminOrigin = 'http://127.0.0.1:8788'
 const macAdmin = import.meta.env.VITE_MAC_ADMIN === 'true' && location.origin === macAdminOrigin
-const projectorHref = (id: string) => macAdmin || emulated ? href('display', id) : macAdminOrigin + '/' + href('display', id)
+const projectorHref = (id: string, solo = false) => {
+  const route = href(solo ? 'solo-display' : 'display', id)
+  return macAdmin || emulated ? route : macAdminOrigin + '/' + route
+}
 const publicGameUrl = 'https://grainsize.github.io/matsci-hidden-word/'
 
 function AdminAuth({user}: {user: User | null}) {
@@ -711,7 +714,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
 
 type SoloGame = {round: Round | null; scores: Scores; candidates: string[]; finished: boolean; answer?: string; guesses?: Guess[]}
 
-function Solo({now}: {now: number}) {
+function Solo({now, uid, projector = false}: {now: number; uid: string; projector?: boolean}) {
   const [game, setGame] = useState<SoloGame>()
   const [loadError, setLoadError] = useState('')
   const [word, setWord] = useState('')
@@ -721,11 +724,23 @@ function Solo({now}: {now: number}) {
 
   useEffect(() => {
     let active = true
-    void invoke<SoloGame>('soloState').then(result => {
-      if (active) setGame(result)
-    }).catch(error => { if (active) setLoadError(optionalMessage(error)) })
-    return () => { active = false }
-  }, [])
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      try {
+        const result = await invoke<SoloGame>(projector ? 'soloProjector' : 'soloState', {id: uid})
+        if (active) {
+          setGame(result)
+          setLoadError('')
+        }
+      } catch (error) {
+        if (active) setLoadError(optionalMessage(error))
+      } finally {
+        if (active && projector) timer = setTimeout(refresh, 2000)
+      }
+    }
+    void refresh()
+    return () => { active = false; clearTimeout(timer) }
+  }, [projector, uid])
 
   async function send(command: string, submittedWord?: string) {
     const result = await action.run<SoloGame>(command, {round: round?.key, attempt: round?.attempt, word: submittedWord})
@@ -735,33 +750,34 @@ function Solo({now}: {now: number}) {
   }
 
   useEffect(() => {
-    if (expired) void send('soloTick')
-  }, [expired, round?.key, round?.attempt, round?.phase])
+    if (!projector && expired) void send('soloTick')
+  }, [expired, round?.key, round?.attempt, round?.phase, projector])
 
-  if (!game) return <><Notice message={loadError}/>{loadError ? <a href={href('', '')}>학생 로그인</a> : <p role="status">본게임에 연결하는 중입니다.</p>}</>
+  if (!game) return <><Notice message={loadError}/>{loadError ? <a href={href(projector ? 'display' : '', '')}>{projector ? '수업 열기' : '학생 로그인'}</a> : <p role="status">본게임에 연결하는 중입니다.</p>}</>
   const host = round?.host === '0'
   const hints = round?.phase === 'hint'
   return <div className="columns"><div className="stack">
     <Panel title="본게임 · 0조">
       <p>성효경 · 상대는 가상 1~10조입니다.</p>
+      {!projector && <a className="button" href={projectorHref(uid, true)} target="_blank" rel="noreferrer">0조 전광판 열기</a>}
       {game.finished ? <p role="status">모든 조의 출제가 끝났습니다.</p> : !round ? <>
-        <p>0조가 먼저 출제합니다. 정답으로 쓸 단어를 선택하세요.</p>
+        <p>{projector ? '0조가 출제 단어를 고르고 있습니다.' : '0조가 먼저 출제합니다. 정답으로 쓸 단어를 선택하세요.'}</p>
         <div className="row">{game.candidates.map(candidate => <button key={candidate} disabled={action.pending}
           onClick={() => void send('soloChoose', candidate)}>{candidate}</button>)}</div>
       </> : <>
         <p>{round.number} / 11번째 출제 · {teamLabel(round.host)}</p>
-        {game.answer && <p>{host ? '0조 출제 정답' : '공개 정답'} <strong>{game.answer}</strong></p>}
+        {game.answer && <p>{host && !projector ? '0조 출제 정답' : '공개 정답'} <strong>{game.answer}</strong></p>}
         {round.closed ? <>
           <p role="status">{round.solved.length ? `${round.solved.map(teamLabel).join(', ')} 정답` : '맞힌 조가 없습니다.'}</p>
-          <button className="primary" disabled={action.pending} onClick={() => void send('soloNext')}>{round.number === 11 ? '결과 보기' : '다음 조 출제'}</button>
+          {!projector && <button className="primary" disabled={action.pending} onClick={() => void send('soloNext')}>{round.number === 11 ? '결과 보기' : '다음 조 출제'}</button>}
         </> : <>
           <p>{hints ? '힌트 제시' : `${round.attempt}차 추리`} · {Math.max(0, Math.ceil((round.deadline - now) / 1000))}초 남음</p>
-          {host && !hints
+          {!projector && (host && !hints
             ? <button className="primary" disabled={action.pending} onClick={() => void send('soloBots')}>가상 조 답안 받기</button>
             : <form className="row" onSubmit={event => {event.preventDefault(); void send('soloWord', word)}}>
               <label>{hints ? '힌트' : '답안'}<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
               <button className="primary" disabled={action.pending || !word.trim() || expired}>제출</button>
-            </form>}
+            </form>)}
         </>}
         {!!game.guesses?.length && <section>
           <h3>조별 제출 단어</h3>
@@ -782,24 +798,25 @@ function Solo({now}: {now: number}) {
         {!expired && <HintRetryNotice round={round}/>}
         {round.automaticHint && <p role="status">자동 힌트 · {round.automaticHint}</p>}
       </>}
-      <Notice message={action.error}/>
+      <Notice message={loadError || action.error}/>
     </Panel>
-    <SimilarityGuide/>
-    {!game.finished && <Dictionary/>}
+    {!projector && <SimilarityGuide/>}
+    {!projector && !game.finished && <Dictionary/>}
   </div><aside className="stack">
     <Panel title="조별 점수"><ul className="roster">
       {Object.entries(game.scores).sort((a,b) => b[1].points - a[1].points || Number(a[0]) - Number(b[0]))
         .map(([team, score]) => <li key={team}><b>{teamLabel(team)}</b><span>{score.points}점</span></li>)}
     </ul></Panel>
-    <div className="row"><button disabled={action.pending} onClick={() => {
+    {!projector && <div className="row"><button disabled={action.pending} onClick={() => {
       if (confirm('현재 0조 게임을 초기화하고 다시 시작할까요?')) void send('soloRestart')
-    }}>다시 시작</button><button onClick={async () => {await signOut(auth); location.hash = href('', '')}}>로그아웃</button></div>
+    }}>다시 시작</button><button onClick={async () => {await signOut(auth); location.hash = href('', '')}}>로그아웃</button></div>}
   </aside></div>
 }
 
 function App() {
   const {mode: routeMode,id: explicitId} = useRoute()
   const mode = routeMode === 'practice' ? '' : routeMode === 'admin' ? 'display' : routeMode
+  const projector = mode === 'display' || mode === 'solo-display'
   const [entryId, setEntryId] = useState('')
   const [entryStatus, setEntryStatus] = useState<'loading' | 'waiting' | 'error'>('loading')
   const needsEntry = !mode && !explicitId
@@ -826,7 +843,7 @@ function App() {
     const claims = user ? (await user.getIdTokenResult().catch(() => undefined))?.claims : undefined
     setIdentity({user, admin: claims?.admin === true})
   }), [])
-  const snapshot = useDoc<State>(id ? `sessions/${id}` : '')
+  const snapshot = useDoc<State>(id && mode !== 'solo-display' ? `sessions/${id}` : '')
   const state = snapshot?.value
   const round = state?.round
   useEffect(() => {
@@ -847,14 +864,16 @@ function App() {
   }, [identity?.user, id, round?.key, round?.closed, state?.paused, !!round && now >= round.deadline])
   let content
   if (!configured) content = <Notice message="Firebase 연결 설정이 필요합니다. 교수자에게 문의하세요."/>
-  else if (mode === 'solo') content = identity?.user ? <Solo now={now} key={identity.user.uid}/> :
+  else if (mode === 'solo') content = identity?.user ? <Solo now={now} uid={identity.user.uid} key={identity.user.uid}/> :
     identity ? <a href={href('', '')}>학생 로그인</a> : <p role="status">로그인 상태를 확인하고 있습니다.</p>
-  else if (mode === 'display' && !macAdmin && !emulated) content = <Panel title="프로젝터 연결">
+  else if (projector && !macAdmin && !emulated) content = <Panel title="프로젝터 연결">
     <p>수업용 맥에서 프로젝터를 열고 암호 5자리를 입력하세요.</p>
-    <a className="button primary" href={projectorHref(explicitId)}>맥에서 프로젝터 열기</a>
+    <a className="button primary" href={projectorHref(explicitId, mode === 'solo-display')}>맥에서 프로젝터 열기</a>
   </Panel>
-  else if (mode === 'display' && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
-  else if (mode === 'display' && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
+  else if (projector && !identity) content = <p role="status">로그인 상태를 확인하고 있습니다.</p>
+  else if (projector && !identity?.admin) content = <AdminAuth user={identity?.user || null}/>
+  else if (mode === 'solo-display') content = explicitId ? <Solo now={now} uid={explicitId} key={`projector:${explicitId}`} projector/> :
+    <Notice message="학생 화면에서 0조 전광판 열기를 누르세요."/>
   else if (!id && mode === 'display') content = <AdminHome id={id}/>
   else if (needsEntry && (!id || snapshot && !state)) content = <>
     <EntryHero/>
@@ -870,10 +889,10 @@ function App() {
   else if (mode === 'display') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
   else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
-  return <div className={mode === 'display' ? 'app projector' : 'app'}>
-    <header className="header"><a className="brand" href={href('',id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
+  return <div className={projector ? 'app projector' : 'app'}>
+    <header className="header"><a className="brand" href={projector ? href('display', '') : href('', mode === 'solo' ? '' : id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
-        {mode === 'display' && identity?.admin ? <><a href={href('display','')}>수업 열기</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
+        {projector && identity?.admin ? <><a href={href('display','')}>수업 열기</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
           : <><a href={href('','')}>학생 입장</a><a href={projectorHref('')}>프로젝터</a></>}
       </nav></header>
     <main className={!id ? 'stack entrance' : 'stack'}>{content}</main>

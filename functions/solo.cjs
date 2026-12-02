@@ -69,22 +69,22 @@ function resolve(game, word, correct, now) {
   if (round.closed) delete game.practiceLockUntil;
 }
 
-function view(game) {
+function view(game, projector = false) {
   const {round, scores, candidates, live, finished} = game;
   return {
     round, scores, finished: !!finished,
-    candidates: round ? [] : candidates,
+    candidates: round || projector ? [] : candidates,
     guesses: live?.guesses ?? [],
-    ...(round && (round.host === '0' || round.closed && round.solved.length) ? {answer: live.answer} : {})
+    ...(round && ((!projector && round.host === '0') || round.closed && round.solved.length) ? {answer: live.answer} : {})
   };
 }
 
 async function soloCommand(db, uid, p) {
   const ref = db.collection('_solo').doc(uid);
-  if (p.action === 'soloState') {
+  if (p.action === 'soloState' || p.action === 'soloProjector') {
     const game = (await ref.get()).data();
     if (!game) reject('학생 로그인에서 테스트 계정으로 입장하세요.');
-    return view(game);
+    return view(game, p.action === 'soloProjector');
   }
   return db.runTransaction(async tx => {
     let game = (await tx.get(ref)).data();

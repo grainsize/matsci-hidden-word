@@ -68,6 +68,9 @@ await read(`_solo/${solo.localId}`, solo.idToken, false)
 let soloGame = await soloAction('soloState')
 assert.equal(Object.keys(soloGame.scores).length, 11)
 assert.equal(soloGame.candidates.length, 4)
+const projector = () => call(adminToken, 'soloProjector', {id: solo.localId})
+await call(solo.idToken, 'soloProjector', {id: solo.localId}, 'PERMISSION_DENIED')
+assert.deepEqual((await projector()).candidates, [])
 const soloAnswer = soloGame.candidates[0]
 const answerConcept = vocabulary.concept(soloAnswer, vocabulary.seed)
 const clue = vocabulary.seed.find(word => {
@@ -77,6 +80,7 @@ const clue = vocabulary.seed.find(word => {
 assert(clue)
 soloGame = await soloAction('soloChoose', {word: soloAnswer})
 assert.equal(soloGame.round.host, '0')
+assert.equal((await projector()).answer, undefined)
 const soloTurn = (action, extra = {}, error) => soloAction(action, {
   round: soloGame.round.key, attempt: soloGame.round.attempt, ...extra
 }, error)
@@ -86,6 +90,11 @@ soloGame = await soloTurn('soloBots')
 assert.equal(soloGame.round.attempt, 2)
 assert.equal(soloGame.round.closed, false)
 assert.equal(soloGame.guesses.length, 10)
+const projected = await projector()
+assert.equal(projected.round.attempt, 2)
+assert.equal(projected.answer, undefined)
+assert.deepEqual(projected.guesses, soloGame.guesses)
+assert.deepEqual(projected.scores, soloGame.scores)
 assert.deepEqual(soloGame.guesses.map(guess => guess.team), groups)
 assert(soloGame.guesses.every(guess => guess.guess && !guess.correct && guess.attempt === 1))
 while (!soloGame.round.closed) soloGame = await soloTurn('soloBots')
@@ -99,6 +108,7 @@ for (const team of groups) {
   const privateGame = doc(await read(`_solo/${solo.localId}`, 'owner'))
   soloGame = await soloTurn('soloWord', {word: privateGame.live.answer})
   assert.deepEqual(soloGame.round.solved, ['0'])
+  if (team === '1') assert.equal((await projector()).answer, privateGame.live.answer)
 }
 soloGame = await soloTurn('soloNext')
 assert(soloGame.finished)

@@ -242,6 +242,11 @@ async function command(req) {
     await soloCommand(db, uid, {action: 'soloJoin'});
     return {solo: true};
   }
+  if (action === 'soloProjector') {
+    adminOnly(req);
+    if (!validId(id)) reject('0조 전광판 주소를 확인하세요.', 'invalid-argument');
+    return soloCommand(db, id, p);
+  }
   if (['soloState','soloRestart','soloChoose','soloWord','soloBots','soloTick','soloNext'].includes(action)) {
     if (action === 'soloWord') await limit('solo-word', uid, 10000, 5);
     return soloCommand(db, uid, p);
