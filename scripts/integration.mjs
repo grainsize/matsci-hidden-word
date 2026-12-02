@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import vocabulary from '../functions/vocabulary.cjs'
+import engine from '../functions/engine.cjs'
 
 const host = process.env.MATSCI_EMULATOR_HOST || '127.0.0.1'
 const commandUrl = process.env.MATSCI_COMMAND_URL || `http://${host}:5001/demo-matsci/asia-northeast3/command`
@@ -53,6 +55,48 @@ const publicState = async () => doc(await read(publicPath))
 const room = async (team, token) => doc(await read(`${publicPath}/teams/${team}`,token))
 const stage = (stage, word) => admin('stage',{stage,word})
 const groups = Array.from({length:10},(_,i)=>String(i+1))
+const solo = await user()
+const other = await user()
+const soloAction = (action, payload = {}, failure) => call(solo.idToken, action, payload, failure)
+await call(other.idToken, 'soloState', {}, 'FAILED_PRECONDITION')
+await callStudent(other, 'join', {name: '최현주', studentNumber: '22222222'}, 'PERMISSION_DENIED')
+assert.deepEqual(await soloAction('join', {id, name: '성효경', studentNumber: '11111111'}), {solo: true})
+assert.equal((await publicState()).stage, 0)
+const membership = await response(`${dbUrl}/${publicPath}/members/${solo.localId}`, solo.idToken)
+assert.equal(membership.status, 404)
+await read(`_solo/${solo.localId}`, solo.idToken, false)
+let soloGame = await soloAction('soloState')
+assert.equal(Object.keys(soloGame.scores).length, 11)
+assert.equal(soloGame.candidates.length, 4)
+const soloAnswer = soloGame.candidates[0]
+const answerConcept = vocabulary.concept(soloAnswer, vocabulary.seed)
+const clue = vocabulary.seed.find(word => {
+  const score = engine.knownScore(answerConcept, vocabulary.concept(word.ko, vocabulary.seed))
+  return score >= 65 && score < 100
+})
+assert(clue)
+soloGame = await soloAction('soloChoose', {word: soloAnswer})
+assert.equal(soloGame.round.host, '0')
+const soloTurn = (action, extra = {}, error) => soloAction(action, {
+  round: soloGame.round.key, attempt: soloGame.round.attempt, ...extra
+}, error)
+soloGame = await soloTurn('soloWord', {word: clue.ko})
+assert.equal(soloGame.round.phase, 'guess')
+while (!soloGame.round.closed) soloGame = await soloTurn('soloBots')
+for (const team of groups) {
+  soloGame = await soloTurn('soloNext')
+  assert.equal(soloGame.round.host, team)
+  assert.equal(soloGame.answer, undefined)
+  assert(soloGame.round.hints.length)
+  if (team === '5' || team === '10') await new Promise(resolve => setTimeout(resolve, 10100))
+  const privateGame = doc(await read(`_solo/${solo.localId}`, 'owner'))
+  soloGame = await soloTurn('soloWord', {word: privateGame.live.answer})
+  assert.deepEqual(soloGame.round.solved, ['0'])
+}
+soloGame = await soloTurn('soloNext')
+assert(soloGame.finished)
+assert.equal(soloGame.scores['0'].correct, 10)
+assert.equal((await publicState()).stage, 0)
 const leaders = Object.fromEntries(await Promise.all(groups.map(async team => {
   const leader = await user()
   await callStudent(leader,'join',{name:team === '1' ? demoStudentName : `테스트 ${team}-1`})
