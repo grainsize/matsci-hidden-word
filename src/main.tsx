@@ -790,13 +790,13 @@ function Solo({now, uid, projector = false}: {now: number; uid: string; projecto
         </> : round.awaitingNext ? <>
           <p role="status">{round.attempt}차에서 맞힌 조가 없습니다.</p>
           <button className="primary" disabled={action.pending}
-            onClick={() => void send(projector ? 'soloProjectorNextAttempt' : 'soloNextAttempt')}>
-            {(round.attempt ?? 1) + 1}차 추리 시작
+            onClick={() => void send(projector ? 'soloProjectorNextAttempt' : host ? 'soloBots' : 'soloNextAttempt')}>
+            {(round.attempt ?? 1) + 1}차 {host && !projector ? '가상 조 답안 받기' : '추리 시작'}
           </button>
         </> : <>
           <p>{hints ? '힌트 제시' : `${round.attempt}차 추리`} · {Math.max(0, Math.ceil((round.deadline - now) / 1000))}초 남음</p>
           {!projector && (host && !hints
-            ? <button className="primary" disabled={action.pending} onClick={() => void send('soloBots')}>가상 조 답안 받기</button>
+            ? <button className="primary" disabled={action.pending} onClick={() => void send('soloBots')}>{round.attempt}차 가상 조 답안 받기</button>
             : <form className="row" onSubmit={event => {event.preventDefault(); void send('soloWord', word)}}>
               <label>{hints ? '힌트' : '답안'}<input required maxLength={80} value={word} onChange={event => setWord(event.target.value)}/></label>
               <button className="primary" disabled={action.pending || !word.trim() || expired}>제출</button>

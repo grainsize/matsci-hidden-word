@@ -101,15 +101,13 @@ assert.deepEqual(soloGame.guesses.map(guess => guess.team), groups)
 assert(soloGame.guesses.every(guess => guess.guess && !guess.correct && guess.attempt === 1))
 const nextAttempt = {id: solo.localId, round: soloGame.round.key, attempt: 1}
 await soloAction('soloProjectorNextAttempt', nextAttempt, 'PERMISSION_DENIED')
-const projectedNext = await call(adminToken, 'soloProjectorNextAttempt', nextAttempt)
-assert.equal(projectedNext.round.attempt, 2)
-assert.equal(projectedNext.answer, undefined)
-soloGame = await soloAction('soloState')
+soloGame = await soloTurn('soloBots')
 assert.equal(soloGame.round.attempt, 2)
-while (!soloGame.round.closed) {
-  if (soloGame.round.awaitingNext) soloGame = await soloTurn('soloNextAttempt')
-  else soloGame = await soloTurn('soloBots')
-}
+assert.equal(soloGame.guesses.filter(guess => guess.attempt === 2).length, 10)
+const projectedNext = await projector()
+assert.equal(projectedNext.round.attempt, 2)
+assert.deepEqual(projectedNext.guesses, soloGame.guesses)
+while (!soloGame.round.closed) soloGame = await soloTurn('soloBots')
 assert(soloGame.guesses.length >= 20)
 for (const team of groups) {
   soloGame = await soloTurn('soloNext')

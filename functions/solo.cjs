@@ -110,6 +110,9 @@ async function soloCommand(db, uid, p) {
       else game.finished = true;
     } else if (p.action === 'soloNextAttempt' || p.action === 'soloProjectorNextAttempt') {
       if (!startNextAttempt(game, defaults, now)) return view(game, p.action === 'soloProjectorNextAttempt');
+    } else if (p.action === 'soloBots' && round.host === '0' && round.phase === 'guess' && !round.closed) {
+      if (round.awaitingNext) startNextAttempt(game, defaults, now);
+      resolve(game, null, false, now);
     } else if (round.closed || round.awaitingNext) {
       return view(game);
     } else if (now >= round.deadline) {
@@ -117,8 +120,6 @@ async function soloCommand(db, uid, p) {
       else resolve(game, null, false, now);
     } else if (p.action === 'soloTick') {
       return view(game);
-    } else if (p.action === 'soloBots' && round.host === '0' && round.phase === 'guess') {
-      resolve(game, null, false, now);
     } else if (p.action === 'soloWord') {
       if (typeof p.word !== 'string' || !p.word.trim() || p.word.length > 80) reject('한 단어를 입력하세요.');
       const word = p.word.trim();
