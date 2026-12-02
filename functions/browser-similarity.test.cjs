@@ -17,6 +17,10 @@ test('browser similarity covers semantic clues while retaining game thresholds',
       assert.equal(similarity, score(term, '고분자'));
     }
     assert.equal(score('고분자', '폴리머'), 100);
+    for (const alias of ['α-철', 'α철', 'α-Fe', 'αFe', 'alpha iron']) {
+      assert.equal(score('페라이트', alias), 100);
+    }
+    assert.notEqual(score('페라이트', '오스테나이트'), 100);
     assert.equal(hint('고분자', '폴리머'), 100);
     for (const term of ['단량체', '중합', '가교', '반복단위', '분자량', '점탄성', '분자사슬', '사슬']) {
       assert(hint('고분자', term) >= 65 && hint('고분자', term) < 100);
