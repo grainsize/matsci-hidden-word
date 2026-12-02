@@ -10,5 +10,5 @@ export type Room = { team: string; leader: string | null; roster: Member[]; cand
 export type Rules = { stageSeconds: number[]; roundSeconds: number; awards: number[]; wrong: number; host: number; maxHints: number; minHints: number; stop: number; cooldown: number; fields: string[]; levels: number[] }
 export type Control = { rules: Rules; selected: Record<string, Word>; leaders: Record<string, string> }
 export type Guess = { attempt?: number; team: string; guess: string; correct: boolean; points: number }
-export type Live = { number: number; host?: string; answer: string; guesses: Guess[] }
+export type Live = { key?: string; number: number; host?: string; answer: string; guesses: Guess[] }
 export type History = Live & { number: number }

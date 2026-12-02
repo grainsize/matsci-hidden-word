@@ -166,6 +166,15 @@ function readLocalRoster() {
   return null;
 }
 
+function shuffleHosts(participating) {
+  const hosts = [...participating];
+  for (let i = hosts.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [hosts[i], hosts[j]] = [hosts[j], hosts[i]];
+  }
+  return hosts;
+}
+
 const rehearsalTeam = '8';
 
 async function create(req) {
@@ -630,11 +639,7 @@ async function command(req) {
     if (action === 'startMain') {
       if (state.stage !== 4 || state.gameMode !== 'practice' || !currentRound?.closed || currentRound.number !== (state.totalRounds ?? roundCount))
         reject('연습 게임에서 모든 조의 출제를 완료하세요.');
-      const hosts = [...(state.participatingTeams ?? teams)];
-      for (let i = hosts.length - 1; i > 0; i--) {
-        const j = randomInt(i + 1);
-        [hosts[i], hosts[j]] = [hosts[j], hosts[i]];
-      }
+      const hosts = shuffleHosts(state.participatingTeams ?? teams);
       config.hostTeams = hosts;
       config.practiceArchive = config.archive;
       config.archive = [];
@@ -679,9 +684,17 @@ async function command(req) {
         state.participatingTeams = participating;
         state.totalRounds = participating.length;
         state.scoring = 'classroom';
+        if (!state.rehearsal) {
+          const hosts = shuffleHosts(participating);
+          config.hostTeams = hosts;
+          state.gameMode = 'main';
+          tx.set(r.control, config);
+          open(1, config.selected[hosts[0]].ko);
+          return {ok: true};
+        }
         config.hostTeams = participating;
         const rooms = (await tx.getAll(...participating.map(r.team))).map(data);
-        if (state.rehearsal && !rooms.find(room => room.team === rehearsalTeam).roster.some(student => student.uid))
+        if (!rooms.find(room => room.team === rehearsalTeam).roster.some(student => student.uid))
           reject('성효경이 예행연습에 접속해야 합니다.');
         config.practiceAnswers = {};
         for (const room of rooms) {
