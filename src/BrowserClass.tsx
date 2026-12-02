@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
-import { collection, doc, getDocs, getDoc, getDocFromServer, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
+import { collection, doc, getDocs, getDocsFromServer, getDoc, getDocFromServer, onSnapshot, serverTimestamp, setDoc, runTransaction } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import practiceExamples from '../functions/practice-examples.json'
 import { Dictionary } from './Dictionary'
@@ -190,7 +190,9 @@ export function BrowserClass() {
   }, [id])
   useEffect(() => {
     if (!id || !uid || watch) return
-    return onSnapshot(doc(rosterPath(id), uid), snap => setPlayer(snap.exists() ? {id: uid, name: snap.data().name} : undefined),
+    return onSnapshot(doc(rosterPath(id), uid), {includeMetadataChanges: true}, snap => {
+      if (!snap.metadata.hasPendingWrites) setPlayer(snap.exists() ? {id: uid, name: snap.data().name} : undefined)
+    },
       err => setError(errorText(err)))
   }, [id, uid, watch])
   useEffect(() => {
@@ -279,7 +281,7 @@ export function BrowserClass() {
   }
   async function startRound() {
     if (!room) return
-    const players: Score[] = room.phase === 'lobby' ? (await getDocs(rosterPath(id))).docs.map(entry => ({
+    const players: Score[] = room.phase === 'lobby' ? (await getDocsFromServer(rosterPath(id))).docs.map(entry => ({
       id: entry.id, name: entry.data().name as string, points: 0
     })).sort((a, b) => a.name.localeCompare(b.name, 'ko')) : room.scores
     const scores = room.phase === 'lobby' ? [...players, ...room.scores.filter(player => player.virtual)] : players
