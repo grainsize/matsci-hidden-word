@@ -451,6 +451,7 @@ function AdminHome({id}: {id: string}) {
   }
 
   const canResume = knownClass && knownClass.stage < 5
+  const recentSolo = localStorage.getItem('matsci-last-solo-projector')
 
   async function resume() {
     if (canResume && await action.run('publishEntry', {id: knownClass.id}))
@@ -458,10 +459,10 @@ function AdminHome({id}: {id: string}) {
   }
 
   return <div className="stack">
-    {!emulated && <Panel title="수업 시작">
+    {!emulated && <Panel title="수업 열기 · 전광판">
       {canResume && <p>저장된 수업 단계 · {stages[knownClass.stage]}</p>}
       {(knownClass || localRoster) && <div className="row">
-        {canResume && <button onClick={resume} disabled={action.pending}>저장된 수업 이어 열기</button>}
+        {canResume && <button onClick={resume} disabled={action.pending}>저장된 수업 전광판 열기</button>}
         <button className="primary" onClick={() => void create('reuse')} disabled={action.pending}>새 수업 · 대기실 열기</button>
       </div>}
       {knownClass === undefined && !lookupError && <p role="status">등록된 실전 명단을 확인하는 중입니다.</p>}
@@ -476,6 +477,9 @@ function AdminHome({id}: {id: string}) {
           <button onClick={()=>void create('upload')} disabled={!roster || action.pending}>명단 등록</button>
         </div>
       </details>}
+    </Panel>}
+    {recentSolo && <Panel title="최근 전광판">
+      <a className="button" href={projectorHref(recentSolo, true)}>0조 전광판 다시 열기</a>
     </Panel>}
     <Notice message={action.error}/>
   </div>
@@ -731,6 +735,8 @@ function Solo({now, uid, projector = false}: {now: number; uid: string; projecto
         if (active) {
           setGame(result)
           setLoadError('')
+          if (projector && localStorage.getItem('matsci-last-solo-projector') !== uid)
+            localStorage.setItem('matsci-last-solo-projector', uid)
         }
       } catch (error) {
         if (active) setLoadError(optionalMessage(error))
@@ -889,11 +895,14 @@ function App() {
   else if (mode === 'display') content = <Admin state={state} id={id} now={now} key={id}/>
   else if (!identity) content = <p role="status">참가 상태를 확인하는 중입니다.</p>
   else content = <Student id={id} state={state} user={identity.user} now={now} key={id}/>
+  const currentProjectorHref = mode === 'solo' && identity?.user
+    ? projectorHref(identity.user.uid, true)
+    : projectorHref(state && !projector ? id : '')
   return <div className={projector ? 'app projector' : 'app'}>
     <header className="header"><a className="brand" href={projector ? href('display', '') : href('', mode === 'solo' ? '' : id)}><span className="mark" aria-hidden="true">M</span><span>MATSCI<span className="accent"> / </span>HIDDEN WORD</span></a>
       <nav aria-label="게임 화면">
-        {projector && identity?.admin ? <><a href={href('display','')}>수업 열기</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
-          : <><a href={href('','')}>학생 입장</a><a href={projectorHref('')}>프로젝터</a></>}
+        {projector && identity?.admin ? <><a href={href('display','')}>수업 열기 · 전광판</a><button onClick={()=>void signOut(auth)}>로그아웃</button></>
+          : <><a href={href('','')}>학생 입장</a><a href={currentProjectorHref}>프로젝터</a></>}
       </nav></header>
     <main className={!id ? 'stack entrance' : 'stack'}>{content}</main>
   </div>
