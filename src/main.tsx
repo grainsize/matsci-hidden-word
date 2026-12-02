@@ -4,7 +4,7 @@ import { onIdTokenChanged, signInAnonymously, signInWithEmailAndPassword, signOu
 import { collection, doc, onSnapshot } from 'firebase/firestore'
 import QRCode from 'qrcode'
 import { auth, configured, db, emulated, invoke, testTeam } from './firebase'
-import type { Control, Hint, Live, Member, Room, Round, Rules, Scores, State } from './types'
+import type { Control, Guess, Hint, Live, Member, Room, Round, Rules, Scores, State } from './types'
 import { Dictionary, DictionaryRule } from './Dictionary'
 import './style.css'
 
@@ -709,7 +709,7 @@ function Admin({state, id, now}: {state: State; id: string; now: number}) {
   </aside></div>
 }
 
-type SoloGame = {round: Round | null; scores: Scores; candidates: string[]; finished: boolean; answer?: string}
+type SoloGame = {round: Round | null; scores: Scores; candidates: string[]; finished: boolean; answer?: string; guesses?: Guess[]}
 
 function Solo({now}: {now: number}) {
   const [game, setGame] = useState<SoloGame>()
@@ -763,6 +763,20 @@ function Solo({now}: {now: number}) {
               <button className="primary" disabled={action.pending || !word.trim() || expired}>제출</button>
             </form>}
         </>}
+        {!!game.guesses?.length && <section>
+          <h3>조별 제출 단어</h3>
+          {[1, 2, 3].map(attempt => {
+            const guesses = game.guesses?.filter(guess => guess.attempt === attempt) ?? []
+            if (!guesses.length) return null
+            const latestAttempt = game.guesses?.at(-1)?.attempt
+            return <details key={attempt} open={attempt === latestAttempt || undefined}>
+              <summary>{attempt}차 제출 결과 · {guesses.some(guess => guess.correct) ? '정답 조 있음' : '맞힌 조 없음'}</summary>
+              <ul className="roster">{guesses.map(guess => <li key={guess.team}>
+                <b>{teamLabel(guess.team)}</b><span>{guess.guess} · {guess.correct ? '정답' : '오답'}</span>
+              </li>)}</ul>
+            </details>
+          })}
+        </section>}
         <h3>공개 힌트</h3>
         {round.hints.map(hint => <Meter key={hint.word} {...hint}/>)}
         {!expired && <HintRetryNotice round={round}/>}

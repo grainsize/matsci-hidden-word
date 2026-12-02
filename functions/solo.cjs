@@ -4,7 +4,10 @@ const {teams, defaults, scoreboard, startRound, addHint, startGuessing, recordAt
 const {seed, concept, automaticHint} = require('./vocabulary.cjs');
 const {knownScore, similarity} = require('./engine.cjs');
 
-const clueDictionary = seed.map(word => ({word: word.ko, concept: concept(word.ko, seed)}));
+const clueDictionary = [...new Map(seed.map(word => {
+  const entry = concept(word.ko, seed);
+  return [entry.key, {word: word.ko, concept: entry}];
+})).values()];
 const reject = message => { throw new HttpsError('failed-precondition', message); };
 
 function newGame() {
@@ -38,9 +41,29 @@ function resolve(game, word, correct, now) {
   const {round, live} = game;
   if (word) recordAttemptGuess(game, live, '0', word, correct, now);
   const rivals = teams.filter(team => team !== round.host);
-  if (round.attempt === live.solveAt && !correct) {
-    const winner = rivals[(round.number - 1) % rivals.length];
-    recordAttemptGuess(game, live, winner, live.answer, true, now);
+  const solveAt = round.host === '0' ? Math.max(2, live.solveAt) : live.solveAt;
+  const winner = round.attempt === solveAt && !correct
+    ? rivals[(round.number - 1) % rivals.length]
+    : null;
+  const answer = concept(live.answer, seed);
+  const hints = round.hints.map(hint => concept(hint.word, seed));
+  const used = new Set(live.guesses.map(guess => concept(guess.guess, seed).key));
+  const options = clueDictionary.filter(clue => {
+    const score = knownScore(answer, clue.concept);
+    return clue.concept.key !== answer.key && !used.has(clue.concept.key) &&
+      !hints.some(hint => hint.key === clue.concept.key) &&
+      (score === undefined || score < defaults.stop);
+  }).map(clue => ({
+    ...clue,
+    relevance: hints.reduce((best, hint) => {
+      const related = clue.concept.groups?.some(group => hint.groups?.includes(group));
+      return Math.max(best, knownScore(hint, clue.concept) ?? (related ? 58 : 0));
+    }, 0)
+  })).sort((a, b) => b.relevance - a.relevance);
+
+  for (const team of rivals) {
+    const guess = team === winner ? live.answer : options.splice(randomInt(Math.min(options.length, 15)), 1)[0].word;
+    recordAttemptGuess(game, live, team, guess, team === winner, now);
   }
   round.closed = resolveAttempt(game, live, defaults, now);
   if (round.closed) delete game.practiceLockUntil;
@@ -51,6 +74,7 @@ function view(game) {
   return {
     round, scores, finished: !!finished,
     candidates: round ? [] : candidates,
+    guesses: live?.guesses ?? [],
     ...(round && (round.host === '0' || round.closed && round.solved.length) ? {answer: live.answer} : {})
   };
 }
@@ -77,7 +101,7 @@ async function soloCommand(db, uid, p) {
     const round = game.round;
     if (p.action === 'soloChoose') {
       if (round || !game.candidates.includes(p.word)) reject('출제 후보를 선택하세요.');
-      open(game, {host: '0', answer: p.word, solveAt: randomInt(1, 5)}, 1, now);
+      open(game, {host: '0', answer: p.word, solveAt: randomInt(2, 5)}, 1, now);
     } else if (!round || round.key !== p.round || round.attempt !== p.attempt) {
       return view(game);
     } else if (p.action === 'soloNext' && round.closed) {
