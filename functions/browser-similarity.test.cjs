@@ -24,6 +24,12 @@ test('browser similarity covers semantic clues while retaining game thresholds',
     }
     assert.equal(score('고분자', '열가소성수지'), 79);
     assert.equal(score('시효', '석출'), 86);
+    assert.equal(score('항복강도', '인장'), 62);
+    assert.equal(score('tension', '항복강도'), 62);
+    assert.equal(hint('항복강도', '인장'), 72);
+    assert.equal(score('인장시험', '인장') < 100, true);
+    assert.equal(score('압축강도', '압축'), 64);
+    assert.equal(score('전단강도', '전단'), 64);
     const dictionary = readFileSync(join(__dirname, 'vocabulary.txt'), 'utf8').split('\n')
       .filter(line => line && !line.startsWith('#')).map(line => line.split('|')[0]);
     const practice = require('./practice-examples.json');

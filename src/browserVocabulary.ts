@@ -38,6 +38,9 @@ const curated = new Map([
   ['결정립미세화', '홀페치관계', 92],
   ['시효', '석출', 86], ['시효', '과시효', 89], ['시효', '석출강화', 82],
   ['가공경화', '가공경화율', 97], ['석출상', '석출', 90],
+  // Loading modes relate to measurements without naming the measured property.
+  ['항복강도', '인장', 62], ['인장강도', '인장', 64], ['연신율', '인장', 60],
+  ['압축강도', '압축', 64], ['전단강도', '전단', 64],
   ['결정립미세화', '강도', 78], ['결정립미세화', '항복강도', 88],
 ].map(([a, b, score]) => [key(canonical(String(a)), canonical(String(b))), Number(score)]))
 const practiceSet = new Set([...practice, '전위', '슬립', '확산', '공공', '결정립계', '석출물', '석출상'].map(canonical))
